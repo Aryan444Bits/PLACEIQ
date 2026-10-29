@@ -622,11 +622,11 @@ Every ranking comes with its reasoning (matched vs. missing skills). Resume extr
 
 | Name | GitHub |
 |------|--------|
-| Agam Nigam | [@username](https://github.com/username) |
-| Abhinnet Singh | [@username](https://github.com/username) |
-| Abhishek Prajapati | [@username](https://github.com/username) |
-| Aryan Baranwal | [@username](https://github.com/username) |
-| Apoorv Nigam | [@username](https://github.com/username) |
+| Agam Nigam | [@agam-nigam](https://github.com/agam-nigam) |
+| Abhinnet Singh | [@AbhineetSingh18](https://github.com/AbhineetSingh18) |
+| Abhishek Prajapati | [@abhishek44lh-png](https://github.com/abhishek44lh-png) |
+| Aryan Baranwal | [@Aryan444Bits](https://github.com/Aryan444Bits) |
+| Apoorv Nigam | [@apoorv7nigam](https://github.com/apoorv7nigam) |
 
 ## 📄 License
 

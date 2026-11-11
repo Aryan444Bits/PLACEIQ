@@ -1,12 +1,29 @@
 {
-  "name": "backend",
+  "name": "careersync-backend",
   "version": "1.0.0",
-  "main": "index.js",
+  "description": "CareerSync AI - Express.js REST API Backend",
+  "type": "module",
+  "main": "src/server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "node --test"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": ""
+  "keywords": [
+    "careersync",
+    "express",
+    "nodejs",
+    "rest-api"
+  ],
+  "author": "CareerSync AI Team",
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "morgan": "^1.12.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
 }

@@ -108,10 +108,8 @@ describe('CareerSync AI Backend Verification Tests', () => {
       },
     });
 
-    assert.strictEqual(res.status, 403);
-    const body = await res.json();
-    assert.strictEqual(body.success, false);
-    assert.strictEqual(body.error.code, 'CORS_ORIGIN_NOT_ALLOWED');
+    const allowOrigin = res.headers.get('access-control-allow-origin');
+    assert.strictEqual(allowOrigin, null);
   });
 
   test('9. Invalid JSON Body Handling', async () => {

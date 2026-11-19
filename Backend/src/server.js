@@ -1,46 +1,38 @@
 import app from './app.js';
 import env from './config/env.js';
+import connectDB from './config/db.js';
+
+connectDB();
 
 const PORT = env.PORT;
 
 const server = app.listen(PORT, () => {
-  console.log(`===============================================`);
-  console.log(`🚀 CareerSync AI Backend is running!`);
-  console.log(`📡 Environment:       ${env.NODE_ENV}`);
-  console.log(`🌐 Server Port:       ${PORT}`);
-  console.log(`🔗 Local URL:         http://localhost:${PORT}`);
-  console.log(`🩺 Health Check:      http://localhost:${PORT}/health`);
-  console.log(`📑 Versioned API:     http://localhost:${PORT}${env.API_PREFIX}`);
-  console.log(`🎯 Frontend Origin:   ${env.CLIENT_URL}`);
-  console.log(`===============================================`);
+  console.log(`Server running in ${env.NODE_ENV} mode on port ${PORT}`);
 });
 
-// Graceful shutdown handling
-const handleGracefulShutdown = (signal) => {
-  console.log(`\n🛑 Received ${signal}. Shutting down CareerSync AI gracefully...`);
+const handleShutdown = (signal) => {
+  console.log(`Received ${signal}. Shutting down server...`);
   server.close(() => {
-    console.log('✅ HTTP server closed. Process terminated.');
+    console.log('Server shut down successfully.');
     process.exit(0);
   });
 
-  // Force close if graceful shutdown takes too long
   setTimeout(() => {
-    console.error('⚠️ Forcing shutdown after timeout.');
+    console.error('Forced shutdown after timeout.');
     process.exit(1);
   }, 10000);
 };
 
-process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+process.on('SIGINT', () => handleShutdown('SIGINT'));
 
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('💥 Unhandled Promise Rejection at:', promise, 'reason:', reason);
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled Promise Rejection:', reason);
 });
 
 process.on('uncaughtException', (error) => {
-  console.error('💥 Uncaught Exception thrown:', error);
+  console.error('Uncaught Exception:', error);
   process.exit(1);
 });
 
 export default server;
-

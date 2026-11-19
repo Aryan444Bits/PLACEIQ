@@ -1,44 +1,43 @@
 import env from '../config/env.js';
-import { errorResponse } from '../utils/apiResponse.js';
 
-export const errorMiddleware = (err, req, res, next) => {
-  // If headers already sent, delegate to Express default handler
+export const notFound = (req, res, next) => {
+  const error = new Error(`Route not found - ${req.originalUrl}`);
+  error.statusCode = 404;
+  error.code = 'ROUTE_NOT_FOUND';
+  next(error);
+};
+
+export const errorHandler = (err, req, res, next) => {
   if (res.headersSent) {
     return next(err);
   }
 
-  // Handle CORS errors
-  if (err.message && err.message.startsWith('CORS blocked')) {
-    return errorResponse(
-      res,
-      err.message,
-      'CORS_ORIGIN_NOT_ALLOWED',
-      403,
-      null,
-      env.isDevelopment ? err.stack : null
-    );
-  }
-
-  // Handle JSON parse errors from body-parser
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
-    return errorResponse(
-      res,
-      'Invalid JSON payload in request body',
-      'INVALID_JSON',
-      400,
-      null,
-      env.isDevelopment ? err.stack : null
-    );
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: 'INVALID_JSON',
+        message: 'Invalid JSON payload in request body',
+      },
+    });
   }
 
-  const statusCode = err.statusCode || 500;
+  const statusCode = err.statusCode || (res.statusCode && res.statusCode !== 200 ? res.statusCode : 500);
   const message = err.message || 'Internal Server Error';
   const code = err.code || 'INTERNAL_SERVER_ERROR';
-  const details = err.details || null;
-  const stack = env.isDevelopment ? err.stack : null;
 
-  return errorResponse(res, message, code, statusCode, details, stack);
+  return res.status(statusCode).json({
+    success: false,
+    error: {
+      code,
+      message,
+      ...(err.details ? { details: err.details } : {}),
+      ...(env.isDevelopment ? { stack: err.stack } : {}),
+    },
+  });
 };
 
-export default errorMiddleware;
-
+export default {
+  notFound,
+  errorHandler,
+};

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import healthRouter from './health.router.js';
+import authRouter from './auth.routes.js';
 
 const apiRouter = Router();
 
@@ -10,10 +11,15 @@ apiRouter.get('/', (req, res) => {
     data: {
       name: 'CareerSync AI REST API',
       version: 'v1',
+      endpoints: {
+        health: '/health',
+        auth: '/auth',
+      },
     },
   });
 });
 
 apiRouter.use('/health', healthRouter);
+apiRouter.use('/auth', authRouter);
 
 export default apiRouter;

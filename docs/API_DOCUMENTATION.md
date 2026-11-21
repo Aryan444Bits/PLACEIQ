@@ -14,6 +14,7 @@ This document maintains the living specification of all API endpoints, request/r
 * **Protocol:** HTTP / HTTPS
 * **Data Format:** JSON (`Content-Type: application/json; charset=utf-8`)
 * **CORS Origin:** Defaults to `http://localhost:5173` (Vite dev server); configurable via `CLIENT_URL`
+* **Authentication Header:** `Authorization: Bearer <token>`
 
 ---
 
@@ -47,7 +48,7 @@ All endpoints adhere strictly to uniform JSON envelope shapes.
 
 ---
 
-## 🩺 Active Implemented Endpoints
+## 🩺 Core & Health Endpoints
 
 ### 1. Root Service Welcome
 * **Method:** `GET`
@@ -55,18 +56,51 @@ All endpoints adhere strictly to uniform JSON envelope shapes.
 * **Access:** Public
 * **Description:** Provides service discovery and links to primary routes.
 
-#### Response `200 OK`
+### 2. Root Health Check
+* **Method:** `GET`
+* **Path:** `/health`
+* **Access:** Public (suitable for uptime monitors, Docker healthchecks, reverse proxies)
+
+### 3. API v1 Information & Health
+* **Method:** `GET`
+* **Path:** `/api/v1` and `/api/v1/health`
+* **Access:** Public
+
+---
+
+## 🔐 Authentication & Identity APIs (`/api/v1/auth`)
+
+### 1. User Registration
+* **Method:** `POST`
+* **Path:** `/api/v1/auth/register`
+* **Access:** Public (Student, Recruiter; Coordinator requires invitation key)
+* **Security Constraints:** Public Admin registration is strictly forbidden (`403 FORBIDDEN`). Coordinator registration requires `coordinatorKey`.
+
+#### Request Body
+```json
+{
+  "name": "Jane Student",
+  "email": "jane@college.edu",
+  "password": "SecurePassword123",
+  "role": "student",
+  "branch": "CSE",
+  "batch": 2026
+}
+```
+
+#### Response `201 Created`
 ```json
 {
   "success": true,
-  "message": "Welcome to CareerSync AI Backend",
+  "message": "Registration successful",
   "data": {
-    "service": "CareerSync AI Backend API",
-    "status": "active",
-    "endpoints": {
-      "health": "/health",
-      "apiV1": "/api/v1",
-      "apiV1Health": "/api/v1/health"
+    "token": "eyJhbGciOiJIUzI1NiIsIn...",
+    "user": {
+      "_id": "665f...",
+      "name": "Jane Student",
+      "email": "jane@college.edu",
+      "role": "student",
+      "isActive": true
     }
   }
 }
@@ -74,69 +108,157 @@ All endpoints adhere strictly to uniform JSON envelope shapes.
 
 ---
 
-### 2. Root Health Check
-* **Method:** `GET`
-* **Path:** `/health`
-* **Access:** Public (suitable for uptime monitors, Docker healthchecks, reverse proxies)
-* **Description:** Verifies server responsiveness, uptime, environment, and Node memory allocation.
+### 2. User Login
+* **Method:** `POST`
+* **Path:** `/api/v1/auth/login`
+* **Access:** Public (Rate-limited to 10 requests / 15 minutes)
+
+#### Request Body
+```json
+{
+  "email": "jane@college.edu",
+  "password": "SecurePassword123"
+}
+```
 
 #### Response `200 OK`
 ```json
 {
   "success": true,
-  "message": "CareerSync AI Backend is healthy",
+  "message": "Login successful",
   "data": {
-    "status": "UP",
-    "service": "CareerSync AI Backend",
-    "version": "1.0.0",
-    "environment": "development",
-    "timestamp": "2026-11-11T13:15:00.000Z",
-    "uptime": 12.34
+    "token": "eyJhbGciOiJIUzI1NiIsIn...",
+    "user": {
+      "_id": "665f...",
+      "name": "Jane Student",
+      "email": "jane@college.edu",
+      "role": "student",
+      "isActive": true
+    }
   }
 }
 ```
 
 ---
 
-### 3. API v1 Information
+### 3. Current User Profile
 * **Method:** `GET`
-* **Path:** `/api/v1`
-* **Access:** Public
-* **Description:** Entry point for API v1 documentation discovery.
+* **Path:** `/api/v1/auth/me`
+* **Access:** Authenticated (Any valid role)
+* **Header:** `Authorization: Bearer <token>`
 
 #### Response `200 OK`
 ```json
 {
   "success": true,
-  "message": "Welcome to CareerSync AI API v1",
+  "message": "Current user profile retrieved successfully",
   "data": {
-    "name": "CareerSync AI REST API",
-    "version": "v1",
-    "documentation": "See README.md for endpoint specifications"
+    "user": {
+      "_id": "665f...",
+      "name": "Jane Student",
+      "email": "jane@college.edu",
+      "role": "student",
+      "isActive": true
+    },
+    "studentProfile": {
+      "branch": "CSE",
+      "batch": 2026,
+      "cgpa": 0,
+      "verified": "pending",
+      "skills": []
+    }
   }
 }
 ```
 
 ---
 
-### 4. API v1 Health Check
-* **Method:** `GET`
-* **Path:** `/api/v1/health`
-* **Access:** Public
-* **Description:** Versioned health check conforming to `/api/v1` path semantics.
+### 4. User Logout (Token Revocation)
+* **Method:** `POST`
+* **Path:** `/api/v1/auth/logout`
+* **Access:** Authenticated
+* **Mechanism:** Increments user's `tokenVersion`, invalidating the current JWT and all active tokens immediately.
 
 #### Response `200 OK`
 ```json
 {
   "success": true,
-  "message": "CareerSync AI Backend is healthy",
+  "message": "Logged out successfully. Token has been invalidated."
+}
+```
+
+---
+
+### 5. Change Password
+* **Method:** `POST`
+* **Path:** `/api/v1/auth/change-password`
+* **Access:** Authenticated
+* **Mechanism:** Verifies current password, hashes new password with bcrypt, updates `passwordChangedAt`, increments `tokenVersion` (invalidates old tokens), and issues a fresh token.
+
+#### Request Body
+```json
+{
+  "currentPassword": "SecurePassword123",
+  "newPassword": "NewStrongPassword#2026"
+}
+```
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "message": "Password changed successfully. Prior tokens have been invalidated.",
   "data": {
-    "status": "UP",
-    "service": "CareerSync AI Backend",
-    "version": "1.0.0",
-    "environment": "development",
-    "timestamp": "2026-11-11T13:15:00.000Z",
-    "uptime": 12.34
+    "token": "eyJhbGciOiJIUzI1NiIsIn..."
+  }
+}
+```
+
+---
+
+### 6. Forgot Password
+* **Method:** `POST`
+* **Path:** `/api/v1/auth/forgot-password`
+* **Access:** Public
+* **Security:** Returns generic message to prevent account email enumeration. Generates a cryptographically random SHA-256 reset token valid for 15 minutes.
+
+#### Request Body
+```json
+{
+  "email": "jane@college.edu"
+}
+```
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "message": "If an account exists with that email, password reset instructions have been issued."
+}
+```
+
+---
+
+### 7. Reset Password
+* **Method:** `POST`
+* **Path:** `/api/v1/auth/reset-password/:token`
+* **Access:** Public (Requires valid, unexpired reset token parameter)
+
+#### Request Body
+```json
+{
+  "newPassword": "BrandNewPassword#2026"
+}
+```
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "message": "Password reset successful. You are now logged in.",
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiIsIn...",
+    "user": { ... }
   }
 }
 ```
@@ -147,23 +269,22 @@ All endpoints adhere strictly to uniform JSON envelope shapes.
 
 | HTTP Status | Error Code | Description / Trigger |
 |:-----------:|------------|------------------------|
-| `400` | `INVALID_JSON` | Body parser detected malformed JSON syntax in request body |
-| `400` | `BAD_REQUEST` | Validation error or missing required request parameters |
-| `401` | `UNAUTHORIZED` | Missing, invalid, or expired JWT token |
+| `400` | `INVALID_NAME` | Name is empty or under 2 characters |
+| `400` | `INVALID_EMAIL` | Email format is invalid |
+| `400` | `WEAK_PASSWORD` | Password does not meet 8-character minimum |
+| `400` | `DUPLICATE_EMAIL` | Account with this email already exists |
+| `400` | `SAME_PASSWORD` | New password is identical to current password |
+| `400` | `INVALID_CURRENT_PASSWORD` | Provided current password does not match |
+| `400` | `INVALID_OR_EXPIRED_RESET_TOKEN` | Password reset token is malformed, invalid, or expired |
+| `401` | `INVALID_CREDENTIALS` | Incorrect email or password during login |
+| `401` | `TOKEN_MISSING` | Missing Bearer token in Authorization header |
+| `401` | `INVALID_TOKEN` | Malformed or tampered JWT signature |
+| `401` | `TOKEN_EXPIRED` | JWT lifetime has expired |
+| `401` | `TOKEN_INVALIDATED` | Token was revoked due to logout or recent password change |
+| `401` | `USER_NOT_FOUND` | User belonging to token no longer exists |
+| `403` | `ADMIN_REGISTRATION_FORBIDDEN` | Attempt to register with role `admin` through public endpoint |
+| `403` | `COORDINATOR_KEY_REQUIRED` | Missing or invalid coordinator onboarding key |
+| `403` | `ACCOUNT_DEACTIVATED` | User account is deactivated |
 | `403` | `FORBIDDEN` | Authenticated user lacks RBAC permission for this resource |
-| `403` | `CORS_ORIGIN_NOT_ALLOWED` | Request origin is not permitted by CORS policy |
-| `404` | `ROUTE_NOT_FOUND` | Requested HTTP method + path does not match any route |
-| `404` | `NOT_FOUND` | Requested resource ID does not exist in the database |
-| `500` | `INTERNAL_SERVER_ERROR` | Unhandled runtime exception or downstream service failure |
-
----
-
-## 🗺️ Planned Endpoints (Upcoming Phases)
-
-Per project policy, features are developed phase-by-phase without premature implementation:
-
-* **Phase 2 (Auth & Profiles):** `/api/v1/auth/*` (register, login, me, reset-password), `/api/v1/students/*`
-* **Phase 3 (Jobs & Applications):** `/api/v1/jobs/*`, `/api/v1/applications/*`
-* **Phase 4 (Career Intelligence):** `/api/v1/recommendations/*`, `/api/v1/drives/*`, `/api/v1/announcements/*`
-* **Phase 5 (AI Suite via OpenRouter):** `/api/v1/interviews/*`, `/api/v1/challenges/*`, `/api/v1/roadmaps/*`, `/api/v1/projects/*`
-
+| `429` | `TOO_MANY_ATTEMPTS` | Exceeded 10 login attempts within 15 minutes |
+| `500` | `INTERNAL_SERVER_ERROR` | Unexpected runtime exception |

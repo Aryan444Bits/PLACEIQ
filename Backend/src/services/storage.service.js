@@ -114,6 +114,40 @@ class StorageService {
       return false;
     }
   }
+
+  /**
+   * Downloads an already authorized resume buffer from its cloud URL.
+   */
+  async downloadResume(fileUrl) {
+    if (!fileUrl) {
+      const err = new Error('Resume cloud URL is missing.');
+      err.code = 'RESUME_URL_MISSING';
+      throw err;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    let response;
+    try {
+      response = await fetch(fileUrl, { redirect: 'follow', signal: controller.signal });
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        const timeoutErr = new Error('Timed out while downloading resume from cloud storage.');
+        timeoutErr.code = 'STORAGE_TIMEOUT';
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (!response.ok) {
+      const err = new Error(`Failed to download resume from cloud storage (${response.status}).`);
+      err.code = 'STORAGE_FAILURE';
+      throw err;
+    }
+
+    return Buffer.from(await response.arrayBuffer());
+  }
 }
 
 export const storageService = new StorageService();

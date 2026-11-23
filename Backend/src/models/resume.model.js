@@ -89,6 +89,18 @@ const resumeSchema = new Schema(
         link: { type: String, trim: true },
       },
     ],
+    parsedData: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    parsedAt: {
+      type: Date,
+      default: null,
+    },
+    confirmedAt: {
+      type: Date,
+      default: null,
+    },
     parsingStatus: {
       type: String,
       enum: ['pending', 'processing', 'completed', 'failed'],

@@ -6,6 +6,9 @@ node_modules/
 .env.local
 .env.*.local
 
+# File uploads & storage
+uploads/
+
 # Logs
 logs/
 *.log
@@ -18,4 +21,3 @@ yarn-error.log*
 Thumbs.db
 .vscode/
 .idea/
-

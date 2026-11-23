@@ -1,0 +1,49 @@
+import { Router } from 'express';
+import {
+  getMyProfile,
+  upsertMyProfile,
+  uploadResume,
+  getMyResume,
+  downloadMyResume,
+  deleteMyResume,
+  listStudents,
+  getStudentById,
+  downloadStudentResumeById,
+  verifyStudentProfile,
+} from '../controllers/student.controller.js';
+import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { handleResumeUpload } from '../middleware/upload.middleware.js';
+
+const studentRouter = Router();
+
+// ==========================================
+// Student Self-Service Routes (Role: student)
+// ==========================================
+
+// Profile management
+studentRouter.get('/me', authenticate, authorize('student'), getMyProfile);
+studentRouter.put('/me', authenticate, authorize('student'), upsertMyProfile);
+
+// Resume management
+studentRouter.post('/me/resume', authenticate, authorize('student'), handleResumeUpload, uploadResume);
+studentRouter.get('/me/resume', authenticate, authorize('student'), getMyResume);
+studentRouter.get('/me/resume/download', authenticate, authorize('student'), downloadMyResume);
+studentRouter.delete('/me/resume', authenticate, authorize('student'), deleteMyResume);
+
+// ==========================================
+// Coordinator / Recruiter / Admin Routes
+// ==========================================
+
+// List students (with filtering and pagination)
+studentRouter.get('/', authenticate, authorize('coordinator', 'recruiter', 'admin'), listStudents);
+
+// View specific student profile (Self or Authorized roles)
+studentRouter.get('/:id', authenticate, getStudentById);
+
+// Download specific student resume (Self or Authorized roles)
+studentRouter.get('/:id/resume/download', authenticate, downloadStudentResumeById);
+
+// Verify student profile (Coordinator, Admin only)
+studentRouter.patch('/:id/verify', authenticate, authorize('coordinator', 'admin'), verifyStudentProfile);
+
+export default studentRouter;

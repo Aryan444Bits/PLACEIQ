@@ -27,6 +27,82 @@ const studentSkillSchema = new Schema(
   { _id: false }
 );
 
+const educationItemSchema = new Schema(
+  {
+    institution: { type: String, required: true, trim: true },
+    degree: { type: String, required: true, trim: true },
+    fieldOfStudy: { type: String, trim: true, default: '' },
+    startDate: { type: Date, default: null },
+    endDate: { type: Date, default: null },
+    isCurrent: { type: Boolean, default: false },
+    grade: { type: String, trim: true, default: '' },
+    description: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+const projectItemSchema = new Schema(
+  {
+    title: { type: String, required: true, trim: true },
+    description: { type: String, trim: true, default: '' },
+    technologies: { type: [String], default: [] },
+    link: { type: String, trim: true, default: '' },
+    githubUrl: { type: String, trim: true, default: '' },
+    startDate: { type: Date, default: null },
+    endDate: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
+const internshipItemSchema = new Schema(
+  {
+    role: { type: String, required: true, trim: true },
+    company: { type: String, required: true, trim: true },
+    location: { type: String, trim: true, default: '' },
+    startDate: { type: Date, default: null },
+    endDate: { type: Date, default: null },
+    isCurrent: { type: Boolean, default: false },
+    description: { type: String, trim: true, default: '' },
+    certificateUrl: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+const workExperienceItemSchema = new Schema(
+  {
+    role: { type: String, required: true, trim: true },
+    company: { type: String, required: true, trim: true },
+    location: { type: String, trim: true, default: '' },
+    startDate: { type: Date, default: null },
+    endDate: { type: Date, default: null },
+    isCurrent: { type: Boolean, default: false },
+    description: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+const certificationItemSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    issuingOrganization: { type: String, required: true, trim: true },
+    issueDate: { type: Date, default: null },
+    expirationDate: { type: Date, default: null },
+    credentialId: { type: String, trim: true, default: '' },
+    credentialUrl: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+const achievementItemSchema = new Schema(
+  {
+    title: { type: String, required: true, trim: true },
+    description: { type: String, trim: true, default: '' },
+    date: { type: Date, default: null },
+    awarder: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
 const studentProfileSchema = new Schema(
   {
     userId: {
@@ -62,6 +138,12 @@ const studentProfileSchema = new Schema(
       max: [10, 'CGPA cannot exceed 10.0'],
       default: 0,
     },
+    targetRole: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
     verified: {
       type: String,
       enum: ['pending', 'verified', 'rejected'],
@@ -77,12 +159,39 @@ const studentProfileSchema = new Schema(
       type: Date,
       default: null,
     },
-    skills: [studentSkillSchema],
+    skills: {
+      type: [studentSkillSchema],
+      default: [],
+    },
     academicHistory: {
       tenthPercentage: { type: Number, min: 0, max: 100, default: null },
       twelfthPercentage: { type: Number, min: 0, max: 100, default: null },
       diplomaPercentage: { type: Number, min: 0, max: 100, default: null },
       activeBacklogs: { type: Number, default: 0, min: 0 },
+    },
+    education: {
+      type: [educationItemSchema],
+      default: [],
+    },
+    projects: {
+      type: [projectItemSchema],
+      default: [],
+    },
+    internships: {
+      type: [internshipItemSchema],
+      default: [],
+    },
+    workExperience: {
+      type: [workExperienceItemSchema],
+      default: [],
+    },
+    certifications: {
+      type: [certificationItemSchema],
+      default: [],
+    },
+    achievements: {
+      type: [achievementItemSchema],
+      default: [],
     },
     socialProfiles: {
       github: { type: String, trim: true, default: null },
@@ -107,10 +216,10 @@ const studentProfileSchema = new Schema(
   }
 );
 
-// Compound index for placement coordinator queries (e.g. batch-wise, branch-wise filtering)
+// Compound indexes for coordinator filtering and skill queries
 studentProfileSchema.index({ batch: 1, branch: 1, verified: 1 });
 studentProfileSchema.index({ 'skills.name': 1 });
+studentProfileSchema.index({ targetRole: 1, placementStatus: 1 });
 
 export const StudentProfile = model('StudentProfile', studentProfileSchema);
 export default StudentProfile;
-

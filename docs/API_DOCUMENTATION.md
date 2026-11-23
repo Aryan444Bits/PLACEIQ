@@ -265,6 +265,282 @@ All endpoints adhere strictly to uniform JSON envelope shapes.
 
 ---
 
+## 🎓 Student Profile & Resume Management APIs (`/api/v1/students`)
+
+All `/students` endpoints require authenticated access via `Authorization: Bearer <token>`.
+
+### 1. Get Current Student Profile
+* **Method:** `GET`
+* **Path:** `/api/v1/students/me`
+* **Access:** Authenticated `student`
+* **Description:** Retrieves the logged-in student's full profile including populated user identity, education, skills, projects, internships, work experience, certifications, achievements, and active resume metadata.
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "data": {
+    "profile": {
+      "_id": "665f...",
+      "userId": {
+        "_id": "665f...",
+        "name": "Jane Student",
+        "email": "jane@college.edu",
+        "role": "student"
+      },
+      "branch": "CSE",
+      "batch": 2026,
+      "cgpa": 8.95,
+      "targetRole": "Full Stack Engineer",
+      "verified": "pending",
+      "placementStatus": "unplaced",
+      "skills": [
+        { "name": "Node.js", "category": "backend", "proficiency": "advanced", "isVerified": false }
+      ],
+      "education": [
+        { "institution": "IIT Delhi", "degree": "B.Tech", "grade": "8.95", "isCurrent": true }
+      ],
+      "projects": [
+        { "title": "CareerSync AI", "technologies": ["Node.js", "MongoDB"], "link": "https://careersync.ai" }
+      ],
+      "internships": [],
+      "workExperience": [],
+      "certifications": [],
+      "achievements": [],
+      "currentResumeId": {
+        "_id": "666a...",
+        "fileName": "Jane_Resume.pdf",
+        "fileSize": 128450,
+        "mimeType": "application/pdf",
+        "uploadDate": "2026-11-23T19:00:00.000Z",
+        "isActive": true
+      }
+    }
+  }
+}
+```
+
+---
+
+### 2. Create or Update Student Profile
+* **Method:** `PUT`
+* **Path:** `/api/v1/students/me`
+* **Access:** Authenticated `student`
+* **Security:** Automatically sanitizes and ignores privileged fields (`verified`, `verifiedBy`, `verifiedAt`, `userId`, `_id`, `currentResumeId`, `isVerified`).
+
+#### Request Body
+```json
+{
+  "branch": "CSE",
+  "batch": 2026,
+  "cgpa": 9.1,
+  "targetRole": "Full Stack Engineer",
+  "placementStatus": "unplaced",
+  "skills": [
+    { "name": "Node.js", "category": "backend", "proficiency": "advanced" },
+    { "name": "React", "category": "frontend", "proficiency": "intermediate" }
+  ],
+  "education": [
+    {
+      "institution": "State Technical University",
+      "degree": "B.Tech in Computer Science",
+      "grade": "9.1",
+      "isCurrent": true
+    }
+  ],
+  "projects": [
+    {
+      "title": "Placement Portal",
+      "description": "Full-stack campus placement management tool",
+      "technologies": ["Node.js", "React", "MongoDB"],
+      "githubUrl": "https://github.com/jane/portal"
+    }
+  ],
+  "socialProfiles": {
+    "github": "https://github.com/jane",
+    "linkedin": "https://linkedin.com/in/jane"
+  }
+}
+```
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "message": "Student profile updated successfully",
+  "data": {
+    "profile": { ... }
+  }
+}
+```
+
+---
+
+### 3. Upload or Replace Resume (ImageKit Cloud Storage)
+* **Method:** `POST`
+* **Path:** `/api/v1/students/me/resume`
+* **Access:** Authenticated `student`
+* **Content-Type:** `multipart/form-data`
+* **Field Name:** `resume`
+* **Validation & Safety:**
+  - Strict format: PDF only (`.pdf` extension, `application/pdf` MIME type).
+  - Binary signature validation: Must begin with `%PDF` (0x25 0x50 0x44 0x46).
+  - Structural check: Must contain valid EOF marker (`%%EOF`).
+  - Size limit: Configurable up to 5MB (enforced via `MAX_FILE_SIZE`).
+  - Cloud storage: Uploaded directly to ImageKit cloud storage; CDN link (`fileUrl`) and metadata are recorded in MongoDB.
+  - Safe replacement: New file is uploaded to ImageKit and DB record created before old file is deleted from ImageKit and marked inactive. Failures trigger immediate orphan file cleanup on ImageKit without deleting prior resume.
+
+#### Response `201 Created`
+```json
+{
+  "success": true,
+  "message": "Resume uploaded successfully",
+  "data": {
+    "resume": {
+      "id": "666a...",
+      "fileName": "Jane_Resume.pdf",
+      "fileUrl": "https://ik.imagekit.io/careersync/resumes/resume-665f...-1795441000-abcd.pdf",
+      "fileSize": 128450,
+      "mimeType": "application/pdf",
+      "checksum": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "uploadDate": "2026-11-23T19:00:00.000Z",
+      "isActive": true
+    }
+  }
+}
+```
+
+---
+
+### 4. Get Current Active Resume Metadata
+* **Method:** `GET`
+* **Path:** `/api/v1/students/me/resume`
+* **Access:** Authenticated `student`
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "data": {
+    "resume": {
+      "id": "666a...",
+      "fileName": "Jane_Resume.pdf",
+      "fileUrl": "https://ik.imagekit.io/careersync/resumes/resume-665f...-1795441000-abcd.pdf",
+      "fileSize": 128450,
+      "mimeType": "application/pdf",
+      "checksum": "e3b0c442...",
+      "uploadDate": "2026-11-23T19:00:00.000Z",
+      "isActive": true,
+      "parsingStatus": "pending"
+    }
+  }
+}
+```
+
+---
+
+### 5. Download / Access Current Active Resume
+* **Method:** `GET`
+* **Path:** `/api/v1/students/me/resume/download`
+* **Access:** Authenticated `student`
+* **Response:** HTTP 302 redirect directly to the ImageKit CDN URL (`resume.fileUrl`).
+
+---
+
+### 6. Delete Current Active Resume
+* **Method:** `DELETE`
+* **Path:** `/api/v1/students/me/resume`
+* **Access:** Authenticated `student`
+* **Behavior:** Safely unlinks physical file from storage, removes database record, and unsets `currentResumeId` on the student profile.
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "message": "Resume deleted successfully"
+}
+```
+
+---
+
+### 7. List Student Profiles
+* **Method:** `GET`
+* **Path:** `/api/v1/students`
+* **Access:** Authenticated `coordinator`, `recruiter`, `admin`
+* **Query Parameters:**
+  - `branch` (e.g. `CSE`, `IT`)
+  - `batch` (e.g. `2026`)
+  - `verified` (`pending`, `verified`, `rejected`)
+  - `targetRole` (regex search)
+  - `skill` (search by technical skill name)
+  - `placementStatus` (`unplaced`, `placed`, `opted_out`)
+  - `page` (default 1)
+  - `limit` (default 10, max 50)
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "data": {
+    "students": [ ... ],
+    "pagination": {
+      "totalCount": 42,
+      "totalPages": 5,
+      "currentPage": 1,
+      "limit": 10
+    }
+  }
+}
+```
+
+---
+
+### 8. Get Student Profile by ID
+* **Method:** `GET`
+* **Path:** `/api/v1/students/:id`
+* **Access:** Self-access (`student` matching `id`) OR `coordinator`, `recruiter`, `admin`
+* **Security:** Blocks students from viewing another student's profile (`403 FORBIDDEN`).
+
+---
+
+### 9. Download Student Resume by ID
+* **Method:** `GET`
+* **Path:** `/api/v1/students/:id/resume/download`
+* **Access:** Self-access (`student` matching `id`) OR `coordinator`, `recruiter`, `admin`
+* **Security:** Blocks students from downloading another student's resume (`403 FORBIDDEN`).
+
+---
+
+### 10. Verify Student Profile
+* **Method:** `PATCH`
+* **Path:** `/api/v1/students/:id/verify`
+* **Access:** Authenticated `coordinator`, `admin`
+
+#### Request Body
+```json
+{
+  "status": "verified"
+}
+```
+*(Allowed status values: `"verified"`, `"rejected"`)*
+
+#### Response `200 OK`
+```json
+{
+  "success": true,
+  "message": "Student profile verified successfully",
+  "data": {
+    "profileId": "665f...",
+    "userId": "665f...",
+    "verified": "verified",
+    "verifiedBy": "665a...",
+    "verifiedAt": "2026-11-23T19:05:00.000Z"
+  }
+}
+```
+
+---
+
 ## 🚫 Standard Error Codes Registry
 
 | HTTP Status | Error Code | Description / Trigger |
@@ -276,6 +552,17 @@ All endpoints adhere strictly to uniform JSON envelope shapes.
 | `400` | `SAME_PASSWORD` | New password is identical to current password |
 | `400` | `INVALID_CURRENT_PASSWORD` | Provided current password does not match |
 | `400` | `INVALID_OR_EXPIRED_RESET_TOKEN` | Password reset token is malformed, invalid, or expired |
+| `400` | `FILE_REQUIRED` | No file provided in resume upload |
+| `400` | `EMPTY_FILE` | Uploaded resume has 0 bytes |
+| `400` | `FILE_TOO_LARGE` | Uploaded resume exceeds MAX_FILE_SIZE (default 5MB) |
+| `400` | `INVALID_MIME_TYPE` | Non-PDF MIME type provided |
+| `400` | `INVALID_FILE_EXTENSION` | File does not have .pdf extension |
+| `400` | `INVALID_FILE_SIGNATURE` | File content missing %PDF magic byte header |
+| `400` | `CORRUPTED_PDF` | File truncated or missing %%EOF trailer |
+| `400` | `INVALID_BRANCH` | Branch not in allowed engineering branches |
+| `400` | `INVALID_BATCH` | Batch year out of 2000–2100 range |
+| `400` | `INVALID_CGPA` | CGPA out of 0.0–10.0 range |
+| `400` | `INVALID_VERIFICATION_STATUS` | Status not 'verified' or 'rejected' |
 | `401` | `INVALID_CREDENTIALS` | Incorrect email or password during login |
 | `401` | `TOKEN_MISSING` | Missing Bearer token in Authorization header |
 | `401` | `INVALID_TOKEN` | Malformed or tampered JWT signature |
@@ -286,5 +573,9 @@ All endpoints adhere strictly to uniform JSON envelope shapes.
 | `403` | `COORDINATOR_KEY_REQUIRED` | Missing or invalid coordinator onboarding key |
 | `403` | `ACCOUNT_DEACTIVATED` | User account is deactivated |
 | `403` | `FORBIDDEN` | Authenticated user lacks RBAC permission for this resource |
+| `404` | `PROFILE_NOT_FOUND` | Student profile does not exist |
+| `404` | `RESUME_NOT_FOUND` | No active resume found for student |
+| `404` | `RESUME_FILE_MISSING` | Stored physical resume file missing from server disk |
 | `429` | `TOO_MANY_ATTEMPTS` | Exceeded 10 login attempts within 15 minutes |
+| `500` | `STORAGE_FAILURE` | Storage driver failed to persist file to disk |
 | `500` | `INTERNAL_SERVER_ERROR` | Unexpected runtime exception |

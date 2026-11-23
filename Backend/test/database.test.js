@@ -117,8 +117,12 @@ describe('CareerSync AI Database Schema & Entity Tests', () => {
     const validResume = new Resume({
       studentId: dummyId,
       fileName: 'resume.pdf',
-      fileUrl: 'https://storage.example.com/resumes/123.pdf',
+      fileUrl: 'https://ik.imagekit.io/careersync/resumes/resume-123-456.pdf',
+      fileId: 'ik-file-id-123',
+      storedFileName: 'resume-123-456.pdf',
       fileSize: 102400,
+      checksum: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      storageProvider: 'imagekit',
     });
     await validResume.validate();
 

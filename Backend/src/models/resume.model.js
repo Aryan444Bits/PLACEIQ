@@ -12,26 +12,52 @@ const resumeSchema = new Schema(
     },
     fileName: {
       type: String,
-      required: [true, 'Resume file name is required'],
+      required: [true, 'Resume original file name is required'],
       trim: true,
     },
     fileUrl: {
       type: String,
-      required: [true, 'Resume file URL or storage path is required'],
+      required: [true, 'Resume cloud file URL is required'],
       trim: true,
+    },
+    fileId: {
+      type: String,
+      required: [true, 'Storage file ID is required'],
+      trim: true,
+    },
+    storedFileName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    storagePath: {
+      type: String,
+      trim: true,
+      default: '',
     },
     fileSize: {
       type: Number,
       required: [true, 'File size in bytes is required'],
-      min: 1,
+      min: [1, 'File size must be greater than zero'],
     },
     mimeType: {
       type: String,
       default: 'application/pdf',
+      enum: ['application/pdf'],
+    },
+    checksum: {
+      type: String,
+      required: [true, 'File checksum is required'],
+      trim: true,
+    },
+    storageProvider: {
+      type: String,
+      default: 'imagekit',
+      enum: ['imagekit', 'local', 's3', 'cloudinary'],
     },
     rawText: {
       type: String,
-      select: false, // Hidden by default to prevent bloated query payloads
+      select: false, // Excluded by default to prevent large payloads
       default: '',
     },
     parsedSkills: {
@@ -78,16 +104,20 @@ const resumeSchema = new Schema(
       default: true,
       index: true,
     },
+    uploadDate: {
+      type: Date,
+      default: Date.now,
+    },
   },
   {
     timestamps: true,
   }
 );
 
-// Compound index to quickly find a student's active resume or latest uploaded resume
+// Compound indexes for fetching active resume and student resume history
 resumeSchema.index({ studentId: 1, isActive: 1 });
 resumeSchema.index({ studentId: 1, createdAt: -1 });
+resumeSchema.index({ studentId: 1, checksum: 1 });
 
 export const Resume = model('Resume', resumeSchema);
 export default Resume;
-

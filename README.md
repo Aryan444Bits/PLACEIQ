@@ -583,12 +583,12 @@ Every ranking comes with its reasoning (matched vs. missing skills). Resume extr
 
 ## 🗓 Roadmap
 
-- [x] Project planning & architecture
-- [ ] Authentication & RBAC
-- [ ] Resume parsing & verified profiles
-- [ ] AI job matching & explainable ranking
+- [✅] Project planning & architecture
+- [✅] Authentication & RBAC
+- [✅] Resume parsing & verified profiles
+- [✅] AI job matching & explainable ranking
 - [ ] Mock interview module
-- [ ] Weekly coding challenge module
+- [✅] Weekly coding challenge module
 - [ ] Learning roadmap generator
 - [ ] GitHub project review module
 - [ ] Analytics & email notifications

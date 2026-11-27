@@ -7,17 +7,19 @@ const connectDB = async () => {
     if (env.isProduction) {
       process.exit(1);
     }
-    return;
+    return null;
   }
 
   try {
     const conn = await mongoose.connect(env.MONGO_URI);
     console.log(`MongoDB Connected: ${conn.connection.host}`);
+    return conn;
   } catch (error) {
     console.error(`Database Connection Error: ${error.message}`);
     if (env.isProduction) {
       process.exit(1);
     }
+    return null;
   }
 };
 

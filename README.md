@@ -97,10 +97,9 @@ Resume ──► Parse ──► Context ──► LLM Question ──► Studen
 
 ### 2. 🏆 Weekly Coding Challenge
 
-- Coordinators / admins publish (or AI-generate) one challenge each week with difficulty, tags, test cases and deadline.
-- Students submit code; the submission is run against test cases in a sandbox (e.g. Judge0).
-- Points are awarded for correctness, speed and streaks; a weekly and all-time **leaderboard** is maintained.
-- Solved topics feed back into the student's skill profile.
+- Coordinators and admins can create, edit, schedule, publish and expire challenges with language templates and sample, public and hidden test cases.
+- Student-facing challenge reads expose only sample and public test cases; hidden inputs and expected outputs stay private.
+- Code execution, submissions, points and leaderboards are not implemented yet.
 
 ### 3. 🗺️ Roadmap for Weak Students
 
@@ -412,40 +411,17 @@ VITE_API_URL=http://localhost:5000/api/v1
 
 | Method | Endpoint | Description | Access |
 |--------|----------|-------------|--------|
-| `GET` | `/challenges/current` | This week's challenge | 🎓 |
-| `GET` | `/challenges` | All past & upcoming challenges | Any |
-| `GET` | `/challenges/:id` | Challenge details (hidden tests excluded) | Any |
-| `POST` | `/challenges` | Create / schedule a challenge | 🧑‍💼 🛡️ |
-| `POST` | `/challenges/generate` | AI-generate a challenge draft | 🧑‍💼 🛡️ |
-| `PUT` | `/challenges/:id` | Update a challenge | 🧑‍💼 🛡️ |
-| `DELETE` | `/challenges/:id` | Delete a challenge | 🛡️ |
-| `POST` | `/challenges/:id/submit` | Submit code for evaluation | 🎓 |
-| `GET` | `/challenges/:id/submissions/me` | My submissions for a challenge | 🎓 |
-| `GET` | `/challenges/:id/leaderboard` | Leaderboard for a challenge | Any |
-| `GET` | `/leaderboard?period=weekly\|all` | Overall leaderboard | Any |
-| `GET` | `/challenges/stats/me` | My points, streak, solved count | 🎓 |
+| `GET` | `/api/v1/challenges` | Currently published challenges | Public |
+| `GET` | `/api/v1/challenges/:slug` | Challenge details and visible cases only | Public |
+| `GET` | `/api/v1/challenges/manage` | Challenges and private test suites | Admin, Coordinator |
+| `POST` | `/api/v1/challenges` | Create / schedule a challenge | Admin, Coordinator |
+| `PUT` | `/api/v1/challenges/:id` | Update a challenge and its test suites | Admin, Coordinator |
+| `DELETE` | `/api/v1/challenges/:id` | Delete a challenge | Admin, Coordinator |
+| `POST` | `/api/v1/challenges/:id/test-cases` | Add a test case | Admin, Coordinator |
+| `PUT` | `/api/v1/challenges/:id/test-cases/:caseId` | Update a test case | Admin, Coordinator |
+| `DELETE` | `/api/v1/challenges/:id/test-cases/:caseId` | Delete a test case | Admin, Coordinator |
 
-<details>
-<summary><b>Example: <code>POST /challenges/:id/submit</code></b></summary>
-
-```json
-// Request
-{ "language": "javascript", "code": "function twoSum(nums, target) { ... }" }
-
-// Response 200
-{
-  "success": true,
-  "data": {
-    "status": "accepted",
-    "passed": 10,
-    "total": 10,
-    "runtimeMs": 42,
-    "pointsAwarded": 100,
-    "streak": 3
-  }
-}
-```
-</details>
+Challenge code execution, submissions, AI generation, and leaderboards are not implemented.
 
 ---
 

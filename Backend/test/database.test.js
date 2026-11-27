@@ -163,9 +163,11 @@ describe('CareerSync AI Database Schema & Entity Tests', () => {
       title: 'Two Sum',
       slug: 'two-sum',
       description: 'Find two numbers that add up to target',
+      problemStatement: 'Return the indices of two numbers that add up to the target.',
       difficulty: 'easy',
-      sampleTestCases: [{ input: '[2,7,11,15], 9', expectedOutput: '[0,1]' }],
-      testCases: [{ input: '[3,2,4], 6', expectedOutput: '[1,2]', isHidden: true }],
+      topic: 'Arrays',
+      sampleTestCases: [{ input: '[2,7,11,15], 9', expectedOutput: '[0,1]', visibility: 'sample' }],
+      testCases: [{ input: '[3,2,4], 6', expectedOutput: '[1,2]', visibility: 'hidden' }],
     });
     await validChallenge.validate();
 

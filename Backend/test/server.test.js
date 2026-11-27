@@ -126,4 +126,21 @@ describe('CareerSync AI Backend Verification Tests', () => {
     assert.strictEqual(body.success, false);
     assert.strictEqual(body.error.code, 'INVALID_JSON');
   });
+
+  test('10. Challenge management routes require authentication', async () => {
+    const responses = await Promise.all([
+      fetch(`${baseUrl}/api/v1/challenges/manage`),
+      fetch(`${baseUrl}/api/v1/challenges`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Unauthorized challenge' }),
+      }),
+    ]);
+
+    for (const response of responses) {
+      assert.strictEqual(response.status, 401);
+      const body = await response.json();
+      assert.strictEqual(body.error.code, 'TOKEN_MISSING');
+    }
+  });
 });

@@ -74,12 +74,30 @@ This document details the MongoDB database architecture designed with Mongoose f
 * **Duplicate Prevention:** Unique compound index `{ interviewId: 1, questionIndex: 1 }` guarantees sequential message ordering.
 
 ### 6. CodingChallenge (`CodingChallenge`)
-* **Purpose:** Coding problems, difficulty, starter templates, and evaluation test cases.
-* **Hidden Test Case Protection:**
-  - `sampleTestCases`: Publicly visible in problem descriptions.
-  - `testCases`: Contains hidden test inputs/outputs with `select: false`. Standard queries never expose hidden tests to candidates.
-* **Key Fields:** `title`, `slug` (unique), `description`, `difficulty`, `tags`, `starterCode`, `timeLimitMs`, `memoryLimitMb`, `points`, `weekNumber`, `isActive`, `deadline`.
-* **Indexes:** `{ slug: 1 }` (unique), `{ isActive: 1, weekNumber: 1 }`, `{ difficulty: 1, isActive: 1 }`.
+* **Purpose:** Managed coding problems, language templates, publication schedules, and weighted test suites.
+* **Test-case privacy:** Sample cases are returned to students. Public and hidden evaluation suites use `select: false`; the student-facing controller explicitly serializes only samples and public cases. Hidden input and expected output are never included in public responses.
+* **Key Fields:** `title`, unique `slug`, `description`, `problemStatement`, `difficulty`, `topic`, `constraints`, `inputFormat`, `outputFormat`, `supportedLanguages`, `starterCode`, `sampleTestCases`, `publicTestCases`, hidden `testCases`, comparison settings, `timeLimitMs`, `memoryLimitMb`, `maxSourceCodeSizeBytes`, `maxSubmissions`, `status`, `startDate`, and `endDate`.
+* **Test-case limits:** At most 200 cases and 250,000 combined input/output characters per challenge; each input or expected output is limited to 10,000 characters. Empty strings, multiline content, and trailing newlines are retained.
+* **Comparison metadata:** `exact` means byte-for-byte output comparison, `trimmed` means compare after trimming surrounding whitespace, and `numeric` allows configured absolute and relative tolerances. The API validates and stores this policy; no code runner is included.
+* **Authorization:** Challenge management routes require an authenticated `admin` or `coordinator`. Student-facing list and detail routes include only active published challenges.
+* **Scheduling:** Draft, scheduled, published, and expired states are persisted. A backend scheduler performs conditional status transitions, making repeated publication passes idempotent.
+* **Indexes:** `{ slug: 1 }` (unique), `{ isActive: 1, weekNumber: 1 }`, `{ difficulty: 1, isActive: 1 }`, `{ status: 1, startDate: 1, endDate: 1 }`.
+
+#### Challenge API (`/api/v1/challenges`)
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/` | Public | List challenges currently published and not expired |
+| `GET` | `/:slug` | Public | Read a challenge with sample and public cases only |
+| `GET` | `/manage` | Admin, Coordinator | List challenges including private test suites |
+| `POST` | `/` | Admin, Coordinator | Create a challenge |
+| `PUT` | `/:id` | Admin, Coordinator | Update challenge details or replace its test suites |
+| `DELETE` | `/:id` | Admin, Coordinator | Delete a challenge |
+| `POST` | `/:id/test-cases` | Admin, Coordinator | Add a test case |
+| `PUT` | `/:id/test-cases/:caseId` | Admin, Coordinator | Update a test case |
+| `DELETE` | `/:id/test-cases/:caseId` | Admin, Coordinator | Delete a test case |
+
+Code execution, submissions, and bulk test-case import are not implemented by these endpoints.
 
 ### 7. CodingSubmission (`CodingSubmission`)
 * **Purpose:** Student code submissions, sandbox evaluations, points, and streak calculations.

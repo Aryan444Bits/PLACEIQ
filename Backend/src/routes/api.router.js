@@ -3,6 +3,7 @@ import healthRouter from './health.router.js';
 import authRouter from './auth.routes.js';
 import studentRouter from './student.routes.js';
 import resumeRouter from './resume.routes.js';
+import challengeRouter from './challenge.routes.js';
 
 const apiRouter = Router();
 
@@ -17,6 +18,7 @@ apiRouter.get('/', (req, res) => {
         health: '/health',
         auth: '/auth',
         students: '/students',
+        challenges: '/challenges',
       },
     },
   });
@@ -26,5 +28,6 @@ apiRouter.use('/health', healthRouter);
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/students', studentRouter);
 apiRouter.use('/resume', resumeRouter);
+apiRouter.use('/challenges', challengeRouter);
 
 export default apiRouter;

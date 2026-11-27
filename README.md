@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎯 CareerSync AI
+# 🎯 PLACEIQ
 
 ### An Intelligent and Transparent AI-Powered Career & Placement Management Platform
 

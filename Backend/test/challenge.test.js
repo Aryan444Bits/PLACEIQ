@@ -94,7 +94,7 @@ describe('Challenge authoring and test-case protections', () => {
     assert.equal(CodingChallenge.schema.path('publicTestCases').options.select, false);
     assert.equal(challenge.sampleTestCases[0].input, '');
     assert.equal(challenge.testCases[0].visibility, 'hidden');
-    assert.equal(challenge.sampleTestCases[0].comparison.mode, 'trimmed');
+    assert.equal(challenge.sampleTestCases[0].comparison.mode, 'exact');
   });
 
   test('creates challenges and partitions sample, public, and hidden cases', async () => {

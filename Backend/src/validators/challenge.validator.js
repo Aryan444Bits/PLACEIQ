@@ -11,7 +11,10 @@ const testCaseSchema = z.object({
   visibility: z.enum(visibilityTypes).default('hidden'),
   points: z.number().min(0).max(100000).default(1),
   comparison: z.object({
-    mode: z.enum(['exact', 'trimmed', 'numeric']).default('trimmed'),
+    mode: z.enum(['exact', 'trimmed', 'numeric']).default('exact'),
+    normalizeWhitespace: z.enum(['preserve', 'trim', 'collapse']).default('preserve'),
+    ignoreTrailingNewline: z.boolean().default(false),
+    caseSensitive: z.boolean().default(true),
     absoluteTolerance: z.number().min(0).max(1000000).default(0),
     relativeTolerance: z.number().min(0).max(1).default(0),
   }).default({}),

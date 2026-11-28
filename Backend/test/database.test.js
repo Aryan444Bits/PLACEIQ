@@ -31,6 +31,7 @@ describe('CareerSync AI Database Schema & Entity Tests', () => {
       'InterviewMessage',
       'CodingChallenge',
       'CodingSubmission',
+      'CodingChallengeAttempt',
       'LearningRoadmap',
       'RoadmapProgress',
       'ProjectReview',

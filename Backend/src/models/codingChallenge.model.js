@@ -26,7 +26,20 @@ const testCaseSchema = new Schema({
     mode: {
       type: String,
       enum: ['exact', 'trimmed', 'numeric'],
-      default: 'trimmed',
+      default: 'exact',
+    },
+    normalizeWhitespace: {
+      type: String,
+      enum: ['preserve', 'trim', 'collapse'],
+      default: 'preserve',
+    },
+    ignoreTrailingNewline: {
+      type: Boolean,
+      default: false,
+    },
+    caseSensitive: {
+      type: Boolean,
+      default: true,
     },
     absoluteTolerance: {
       type: Number,

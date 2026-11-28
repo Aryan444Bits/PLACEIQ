@@ -5,6 +5,7 @@ export { MockInterview } from './mockInterview.model.js';
 export { InterviewMessage } from './interviewMessage.model.js';
 export { CodingChallenge } from './codingChallenge.model.js';
 export { CodingSubmission } from './codingSubmission.model.js';
+export { CodingChallengeAttempt } from './codingChallengeAttempt.model.js';
 export { LearningRoadmap } from './learningRoadmap.model.js';
 export { RoadmapProgress } from './roadmapProgress.model.js';
 export { ProjectReview } from './projectReview.model.js';
@@ -20,6 +21,7 @@ import { MockInterview } from './mockInterview.model.js';
 import { InterviewMessage } from './interviewMessage.model.js';
 import { CodingChallenge } from './codingChallenge.model.js';
 import { CodingSubmission } from './codingSubmission.model.js';
+import { CodingChallengeAttempt } from './codingChallengeAttempt.model.js';
 import { LearningRoadmap } from './learningRoadmap.model.js';
 import { RoadmapProgress } from './roadmapProgress.model.js';
 import { ProjectReview } from './projectReview.model.js';
@@ -36,6 +38,7 @@ export default {
   InterviewMessage,
   CodingChallenge,
   CodingSubmission,
+  CodingChallengeAttempt,
   LearningRoadmap,
   RoadmapProgress,
   ProjectReview,

@@ -26,7 +26,7 @@ const STATUS_CODES = Object.freeze({
   'Runtime Error (SIGABRT)': 'runtime_error',
   'Runtime Error (NZEC)': 'runtime_error',
   'Runtime Error (Other)': 'runtime_error',
-  'Internal Error': 'runtime_error',
+  'Internal Error': 'system_error',
   'Exec Format Error': 'runtime_error',
 });
 

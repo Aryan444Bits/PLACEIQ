@@ -5,6 +5,21 @@ const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
 
 const sleep = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 
+const toJudge0Submission = ({ languageId, sourceCode, stdin, limits }) => ({
+  language_id: languageId,
+  source_code: sourceCode,
+  stdin,
+  cpu_time_limit: limits.cpuTimeLimit,
+  wall_time_limit: limits.wallTimeLimit,
+  memory_limit: limits.memoryLimitKb,
+  stack_limit: Math.min(limits.memoryLimitKb, 65536),
+  max_processes_and_or_threads: 30,
+  max_file_size: Math.ceil(limits.maxOutputBytes / 1024),
+  enable_network: false,
+});
+
+const RESULT_FIELDS = 'status,stdout,stderr,compile_output,message,time,memory';
+
 export class Judge0Provider {
   constructor({
     baseUrl = env.JUDGE0_BASE_URL,
@@ -24,10 +39,16 @@ export class Judge0Provider {
     this.fetchImpl = fetchImpl;
   }
 
-  async request(path, { method = 'GET', body } = {}) {
+  async request(path, { method = 'GET', body, deadline } = {}) {
     for (let attempt = 0; attempt <= this.retries; attempt += 1) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+      const requestTimeout = deadline
+        ? Math.min(this.timeoutMs, Math.max(0, deadline - Date.now()))
+        : this.timeoutMs;
+      if (requestTimeout === 0) {
+        throw new ApiError(504, 'Code execution provider request timed out.', 'JUDGE0_REQUEST_TIMEOUT');
+      }
+      const timeout = setTimeout(() => controller.abort(), requestTimeout);
       const headers = { Accept: 'application/json' };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       if (this.apiKey) headers['X-RapidAPI-Key'] = this.apiKey;
@@ -90,18 +111,7 @@ export class Judge0Provider {
   async submit({ languageId, sourceCode, stdin, limits }) {
     const result = await this.request('/submissions?base64_encoded=false&wait=false', {
       method: 'POST',
-      body: {
-        language_id: languageId,
-        source_code: sourceCode,
-        stdin,
-        cpu_time_limit: limits.cpuTimeLimit,
-        wall_time_limit: limits.wallTimeLimit,
-        memory_limit: limits.memoryLimitKb,
-        stack_limit: Math.min(limits.memoryLimitKb, 65536),
-        max_processes_and_or_threads: 30,
-        max_file_size: Math.ceil(limits.maxOutputBytes / 1024),
-        enable_network: false,
-      },
+      body: toJudge0Submission({ languageId, sourceCode, stdin, limits }),
     });
 
     if (!result || typeof result.token !== 'string' || !result.token.trim()) {
@@ -110,9 +120,38 @@ export class Judge0Provider {
     return result.token;
   }
 
-  getSubmission(token) {
-    const fields = 'status,stdout,stderr,compile_output,message,time,memory';
-    return this.request(`/submissions/${encodeURIComponent(token)}?base64_encoded=false&fields=${fields}`);
+  async submitBatch(submissions, { deadline } = {}) {
+    const result = await this.request('/submissions/batch?base64_encoded=false&wait=false', {
+      method: 'POST',
+      body: { submissions: submissions.map(toJudge0Submission) },
+      deadline,
+    });
+    if (!Array.isArray(result) || result.length !== submissions.length) {
+      throw new ApiError(502, 'Code execution provider returned an invalid batch response.', 'INVALID_PROVIDER_RESPONSE');
+    }
+    return result.map((submission) => ({
+      token: typeof submission?.token === 'string' && submission.token.trim()
+        ? submission.token
+        : null,
+    }));
+  }
+
+  getSubmission(token, { deadline } = {}) {
+    return this.request(`/submissions/${encodeURIComponent(token)}?base64_encoded=false&fields=${RESULT_FIELDS}`, {
+      deadline,
+    });
+  }
+
+  async getSubmissions(tokens, { deadline } = {}) {
+    const result = await this.request(
+      `/submissions/batch?tokens=${encodeURIComponent(tokens.join(','))}&base64_encoded=false&fields=${RESULT_FIELDS}`,
+      { deadline }
+    );
+    const submissions = Array.isArray(result) ? result : result?.submissions;
+    if (!Array.isArray(submissions) || submissions.length !== tokens.length) {
+      throw new ApiError(502, 'Code execution provider returned an invalid batch result.', 'INVALID_PROVIDER_RESPONSE');
+    }
+    return submissions;
   }
 }
 

@@ -7,6 +7,7 @@ import {
 } from '../src/services/codeExecution/language.service.js';
 import { CodeExecutionService } from '../src/services/codeExecution/codeExecution.service.js';
 import { normalizeResult } from '../src/services/codeExecution/resultNormalizer.js';
+import { compareOutput } from '../src/services/codeExecution/outputComparator.js';
 import { validateExecutionInput } from '../src/validators/codeExecution.validator.js';
 
 const config = {
@@ -21,6 +22,19 @@ const config = {
 };
 
 describe('Judge0 code execution integration', () => {
+  test('compares exact, normalized, multiline, empty, case-insensitive, and tolerant numeric output', () => {
+    assert.equal(compareOutput('a  b\nc\n', 'a  b\nc\n', { mode: 'exact' }), true);
+    assert.equal(compareOutput('a  b\n', 'a b', { normalizeWhitespace: 'collapse' }), true);
+    assert.equal(compareOutput('answer\n', 'answer', { ignoreTrailingNewline: true }), true);
+    assert.equal(compareOutput('A\nB', 'a\nb', { caseSensitive: false }), true);
+    assert.equal(compareOutput('', '', { mode: 'exact' }), true);
+    assert.equal(compareOutput('1.001\n2.0', '1\n2', {
+      mode: 'numeric',
+      absoluteTolerance: 0.002,
+    }), true);
+    assert.equal(compareOutput('left right', 'left  right', { mode: 'exact' }), false);
+  });
+
   test('submits only mapped languages with server limits and network disabled', async () => {
     const calls = [];
     const provider = new Judge0Provider({
@@ -83,6 +97,18 @@ describe('Judge0 code execution integration', () => {
     assert.equal(attempts, 3);
   });
 
+  test('unwraps Judge0 batch polling responses', async () => {
+    const provider = new Judge0Provider({
+      baseUrl: 'https://judge0.example',
+      fetchImpl: async () => Response.json({
+        submissions: [{ status: { description: 'Processing' } }],
+      }),
+    });
+
+    const results = await provider.getSubmissions(['provider-token']);
+    assert.deepEqual(results, [{ status: { description: 'Processing' } }]);
+  });
+
   test('returns only available languages from the controlled mapping', async () => {
     const service = new LanguageService({
       getLanguages: async () => [
@@ -143,6 +169,55 @@ describe('Judge0 code execution integration', () => {
     assert.equal(calls[0].submission.limits.cpuTimeLimit, config.CODE_EXECUTION_CPU_TIME_LIMIT);
     assert.equal(calls[1].token, 'private-provider-token');
     assert.equal(JSON.stringify(result).includes('private-provider-token'), false);
+  });
+
+  test('batches test-case runs and persists returned tokens before polling', async () => {
+    const submittedBatches = [];
+    const polledBatches = [];
+    const savedTokens = [];
+    const provider = {
+      submitBatch: async (submissions) => {
+        submittedBatches.push(submissions);
+        return submissions.map((submission, index) => ({ token: `token-${index}` }));
+      },
+      getSubmissions: async (tokens) => {
+        polledBatches.push(tokens);
+        return tokens.map(() => ({
+          status: { description: 'Accepted' },
+          stdout: '1\n',
+          time: '0.002',
+          memory: 512,
+        }));
+      },
+    };
+    const service = new CodeExecutionService({
+      provider,
+      languageService: new LanguageService(provider),
+      config,
+    });
+    const testCases = Array.from({ length: 21 }, (_, index) => ({
+      input: `${index}`,
+      judge0Token: null,
+    }));
+
+    const results = await service.executeBatch({
+      language: 'javascript',
+      sourceCode: 'console.log(1)',
+      testCases,
+      limits: {
+        cpuTimeLimit: 2,
+        wallTimeLimit: 5,
+        memoryLimitKb: 131072,
+        maxOutputBytes: 1024,
+        maxSourceCodeBytes: 100,
+      },
+      onToken: async (index, token) => savedTokens.push({ index, token }),
+    });
+
+    assert.deepEqual(submittedBatches.map((batch) => batch.length), [20, 1]);
+    assert.deepEqual(polledBatches.map((batch) => batch.length), [20, 1]);
+    assert.equal(savedTokens.length, 21);
+    assert.equal(results.every(({ status }) => status === 'completed'), true);
   });
 
   test('normalizes compilation/runtime limits and truncates oversized output', () => {

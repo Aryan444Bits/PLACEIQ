@@ -2,6 +2,7 @@ import app from './src/app.js';
 import env from './src/config/env.js';
 import connectDB from './src/config/db.js';
 import { publishDueChallenges, startChallengeScheduler } from './src/services/challengeScheduler.service.js';
+import codeSubmissionService from './src/services/codeExecution/codeSubmission.service.js';
 
 const PORT = env.PORT || 5000;
 
@@ -10,7 +11,10 @@ connectDB().then((connection) => {
   if (!connection) return;
   publishDueChallenges()
     .catch((error) => console.error('Initial challenge schedule update failed:', error))
-    .finally(() => startChallengeScheduler());
+    .finally(() => {
+      startChallengeScheduler();
+      codeSubmissionService.startRecovery();
+    });
 });
 
 const server = app.listen(PORT, () => {

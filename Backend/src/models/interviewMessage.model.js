@@ -76,6 +76,11 @@ const interviewMessageSchema = new Schema(
       type: Date,
       default: null,
     },
+    answerRequestId: {
+      type: String,
+      default: null,
+      maxlength: 120,
+    },
     // AI evaluation results stored separately from user input
     evaluation: {
       type: aiEvaluationSchema,

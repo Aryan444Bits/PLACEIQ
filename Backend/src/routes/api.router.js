@@ -4,6 +4,7 @@ import authRouter from './auth.routes.js';
 import studentRouter from './student.routes.js';
 import resumeRouter from './resume.routes.js';
 import challengeRouter from './challenge.routes.js';
+import interviewRouter from './interview.routes.js';
 
 const apiRouter = Router();
 
@@ -19,6 +20,7 @@ apiRouter.get('/', (req, res) => {
         auth: '/auth',
         students: '/students',
         challenges: '/challenges',
+        interviews: '/interviews',
       },
     },
   });
@@ -29,5 +31,6 @@ apiRouter.use('/auth', authRouter);
 apiRouter.use('/students', studentRouter);
 apiRouter.use('/resume', resumeRouter);
 apiRouter.use('/challenges', challengeRouter);
+apiRouter.use('/interviews', interviewRouter);
 
 export default apiRouter;

@@ -1,14 +1,22 @@
+import { createServer } from 'node:http';
 import app from './src/app.js';
 import env from './src/config/env.js';
 import connectDB from './src/config/db.js';
 import { publishDueChallenges, startChallengeScheduler } from './src/services/challengeScheduler.service.js';
 import codeSubmissionService from './src/services/codeExecution/codeSubmission.service.js';
+import mockInterviewService from './src/services/mockInterview.service.js';
+import { attachInterviewSockets } from './src/socket/interviewSocket.js';
 
 const PORT = env.PORT || 5000;
 
+const server = createServer(app);
+export const io = attachInterviewSockets(server);
+
 // Connect to MongoDB
-connectDB().then((connection) => {
+connectDB().then(async (connection) => {
   if (!connection) return;
+  await mockInterviewService.recoverPending()
+    .catch((error) => console.error('Interview recovery failed:', error));
   publishDueChallenges()
     .catch((error) => console.error('Initial challenge schedule update failed:', error))
     .finally(() => {
@@ -17,7 +25,7 @@ connectDB().then((connection) => {
     });
 });
 
-const server = app.listen(PORT, () => {
+server.listen(PORT, () => {
   console.log(`Server running in ${env.NODE_ENV || 'development'} mode on port ${PORT}`);
 });
 
@@ -32,7 +40,7 @@ server.on('error', (err) => {
 
 const handleShutdown = (signal) => {
   console.log(`Received ${signal}. Shutting down server...`);
-  server.close(() => {
+  io.close(() => {
     console.log('Server shut down successfully.');
     process.exit(0);
   });

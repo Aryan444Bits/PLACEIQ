@@ -15,15 +15,33 @@ const mockInterviewSchema = new Schema(
       ref: 'Resume',
       default: null,
     },
+    title: {
+      type: String,
+      required: [true, 'Interview title is required'],
+      trim: true,
+      maxlength: 120,
+    },
     targetRole: {
       type: String,
       required: [true, 'Target role is required (e.g. Full Stack Developer)'],
       trim: true,
+      maxlength: 120,
+    },
+    category: {
+      type: String,
+      enum: ['technical', 'behavioral', 'mixed', 'project', 'hr'],
+      required: true,
     },
     difficulty: {
       type: String,
       enum: ['easy', 'medium', 'hard'],
       default: 'medium',
+    },
+    durationMinutes: {
+      type: Number,
+      required: true,
+      min: 5,
+      max: 90,
     },
     totalQuestions: {
       type: Number,
@@ -36,6 +54,49 @@ const mockInterviewSchema = new Schema(
       type: Number,
       default: 0,
       min: 0,
+    },
+    currentQuestionNumber: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    currentState: {
+      type: String,
+      enum: ['created', 'waiting', 'active', 'completing', 'completed', 'expired', 'failed'],
+      default: 'created',
+      index: true,
+    },
+    sessionStatus: {
+      type: String,
+      enum: ['active', 'completed', 'expired', 'failed', 'cancelled'],
+      default: 'active',
+      index: true,
+    },
+    evaluationStatus: {
+      type: String,
+      enum: ['not_started', 'processing', 'completed', 'failed'],
+      default: 'not_started',
+    },
+    joinExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    endTime: {
+      type: Date,
+      default: null,
+    },
+    endedAt: {
+      type: Date,
+      default: null,
+    },
+    conversationHistory: [{
+      type: Schema.Types.ObjectId,
+      ref: 'InterviewMessage',
+    }],
+    holdsStudentLock: {
+      type: Boolean,
+      default: true,
+      select: false,
     },
     status: {
       type: String,
@@ -57,7 +118,7 @@ const mockInterviewSchema = new Schema(
     },
     startedAt: {
       type: Date,
-      default: Date.now,
+      default: null,
     },
     completedAt: {
       type: Date,
@@ -72,6 +133,14 @@ const mockInterviewSchema = new Schema(
 // Compound index for student past interviews and status filtering
 mockInterviewSchema.index({ studentId: 1, createdAt: -1 });
 mockInterviewSchema.index({ studentId: 1, status: 1 });
+mockInterviewSchema.index(
+  { studentId: 1 },
+  {
+    name: 'studentId_active_lock_unique',
+    unique: true,
+    partialFilterExpression: { holdsStudentLock: true },
+  }
+);
 
 export const MockInterview = model('MockInterview', mockInterviewSchema);
 export default MockInterview;

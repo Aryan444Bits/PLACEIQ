@@ -135,7 +135,10 @@ describe('CareerSync AI Database Schema & Entity Tests', () => {
   test('5. MockInterview & InterviewMessage Structure', async () => {
     const validInterview = new MockInterview({
       studentId: dummyId,
+      title: 'Full Stack Developer Mock Interview',
       targetRole: 'Full Stack Developer',
+      category: 'technical',
+      durationMinutes: 30,
       totalQuestions: 5,
     });
     await validInterview.validate();
@@ -143,7 +146,10 @@ describe('CareerSync AI Database Schema & Entity Tests', () => {
     // Question limits validation
     const tooManyQuestions = new MockInterview({
       studentId: dummyId,
+      title: 'Backend Engineer Mock Interview',
       targetRole: 'Backend Engineer',
+      category: 'technical',
+      durationMinutes: 30,
       totalQuestions: 25, // max is 15
     });
     await assert.rejects(async () => tooManyQuestions.validate(), (err) => {

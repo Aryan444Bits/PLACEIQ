@@ -28,3 +28,38 @@ Output comparisons default to exact matching. Challenge test cases may configure
 `mode` (`exact`, `trimmed`, or `numeric`), `normalizeWhitespace`
 (`preserve`, `trim`, or `collapse`), `ignoreTrailingNewline`, and `caseSensitive`.
 Numeric comparisons may additionally set absolute and relative tolerances.
+
+## Real-time mock interviews
+
+Create a student-owned session with `POST /api/v1/interviews` using a student
+bearer token and `{ "targetRole", "category", "durationMinutes", "difficulty" }`.
+`category` is `technical`, `behavioral`, `mixed`, `project`, or `hr`;
+`durationMinutes` is a multiple of five from 5 through 90. An optional `resumeId`
+must refer to the student's active resume. A student may hold only one active
+interview. A created session must be started within 15 minutes. `GET
+/api/v1/interviews/:id` returns that student's saved session and conversation history.
+
+Connect Socket.IO to the same backend origin with
+`auth: { token: "<JWT>" }` (or an `Authorization: Bearer <JWT>` handshake header).
+The server resolves identity from the verified JWT and database user record; client
+user IDs are ignored. Join a session before starting or answering:
+
+1. Client emits `interview:join` with `{ "interviewId" }`.
+2. Client emits `interview:start` with `{ "interviewId" }`.
+3. Client emits `interview:answer` with `{ "interviewId", "questionNumber", "answer" }`.
+   `requestId` and `latencyMs` are optional; an identical repeat for the same
+   question is idempotent.
+4. Client may emit `interview:finish` with `{ "interviewId" }` after answering at
+   least one question.
+5. After reconnect, client emits `interview:resume` with `{ "interviewId" }` to
+   restore the persisted current question and remaining server-side time.
+
+Each client action supports a Socket.IO acknowledgement:
+`{ "success": true, "data": ... }` or
+`{ "success": false, "error": { "code", "message" } }`.
+Server events are `interview:joined`, `interview:started`, `interview:question`,
+`interview:answer_received`, `interview:next_question`, `interview:timer`,
+`interview:completed`, and `interview:error`. The current question, answers, and
+session lifecycle are persisted in MongoDB; OpenRouter settings above are used for
+question generation and final evaluation. Pending evaluations are recovered on
+server startup.

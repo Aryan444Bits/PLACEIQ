@@ -17,4 +17,20 @@ export const loginRateLimiter = env.isTest
       },
     });
 
+export const codeExecutionRateLimiter = env.isTest
+  ? (req, res, next) => next()
+  : rateLimit({
+      windowMs: 60 * 1000,
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: {
+        success: false,
+        error: {
+          code: 'EXECUTION_RATE_LIMITED',
+          message: 'Too many code execution requests. Please try again later.',
+        },
+      },
+    });
+
 export default loginRateLimiter;

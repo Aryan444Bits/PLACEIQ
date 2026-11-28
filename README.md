@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎯 PLACEIQ
+# 🎯 PlaceIQ
 
 ### An Intelligent and Transparent AI-Powered Career & Placement Management Platform
 
@@ -40,7 +40,7 @@
 
 ## 📖 About
 
-**CareerSync AI** is a single, trusted platform that connects **students**, **placement coordinators**, **recruiters** and **admins**. It turns a resume into structured skill intelligence, matches students to jobs with *visible reasoning*, and helps students prepare with AI-driven mock interviews, weekly coding challenges, personalised roadmaps and automated GitHub project reviews.
+**PlaceIQ** is a single, trusted platform that connects **students**, **placement coordinators**, **recruiters** and **admins**. It turns a resume into structured skill intelligence, matches students to jobs with *visible reasoning*, and helps students prepare with AI-driven mock interviews, weekly coding challenges, personalised roadmaps and automated GitHub project reviews.
 
 > **AI assists decisions; it does not make them.** Every critical step (profile verification, shortlisting, final selection) stays under human control.
 
@@ -610,6 +610,6 @@ Distributed under the MIT License. See `LICENSE` for details.
 
 <div align="center">
 
-**CareerSync AI — Smarter Careers. Fairer Opportunities.**
+**PlaceIQ — Smarter Careers. Fairer Opportunities.**
 
 </div>

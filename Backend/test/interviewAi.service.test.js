@@ -34,6 +34,8 @@ const jsonResponse = (content) => new Response(JSON.stringify({
   usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
+const streamingJsonResponse = (content) => sseResponse([JSON.stringify(content)]);
+
 const interview = {
   targetRole: 'Backend Engineer',
   category: 'technical',
@@ -123,6 +125,115 @@ describe('OpenRouter interview generation', () => {
       interviewAiService.evaluateAnswerAndGenerateNext({
         interview,
         history: [{ questionText: 'How do you model data?', userAnswer: 'With indexes.' }],
+      }),
+      (error) => error.code === 'INVALID_INTERVIEW_AI_RESPONSE'
+    );
+  });
+
+  test('calculates the final score from the validated weighted question rubric', async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      if (calls === 1) return streamingJsonResponse({
+        questionNumber: 1,
+        technicalCorrectness: 8,
+        conceptualUnderstanding: 8,
+        problemSolving: 8,
+        completeness: 8,
+        relevance: 8,
+        clarity: 8,
+        communication: 8,
+        resumeProjectKnowledge: 8,
+        confidence: 7,
+        confidenceEvidence: 'I would start with a timeout.',
+        feedback: 'Clear, correct answer.',
+        strengths: ['Clear reasoning'],
+        improvements: [],
+        incorrectConcepts: [],
+        topicsToStudy: [],
+      });
+      if (calls === 2) return streamingJsonResponse({
+        questionNumber: 2,
+        technicalCorrectness: 6,
+        conceptualUnderstanding: 6,
+        problemSolving: 6,
+        completeness: 6,
+        relevance: 6,
+        clarity: 6,
+        communication: 6,
+        resumeProjectKnowledge: 6,
+        confidence: null,
+        confidenceEvidence: null,
+        feedback: 'The answer missed an important trade-off.',
+        strengths: [],
+        improvements: ['Discuss trade-offs'],
+        incorrectConcepts: ['Retries can be unbounded'],
+        topicsToStudy: ['Retry policies'],
+      });
+      return streamingJsonResponse({
+        strengths: ['Clear reasoning'],
+        weaknesses: ['Some missing trade-offs'],
+        incorrectConcepts: ['Retries can be unbounded'],
+        recommendations: ['Discuss failure modes'],
+        topicsToStudy: ['Retry policies'],
+        overallSummary: 'The candidate communicated clearly and showed core understanding.',
+      });
+    };
+
+    const result = await interviewAiService.evaluateInterview({
+      interview,
+      history: [
+        {
+          questionIndex: 1,
+          questionType: 'technical',
+          questionText: 'How do you handle a slow dependency?',
+          userAnswer: 'I would start with a timeout.',
+        },
+        {
+          questionIndex: 2,
+          questionType: 'technical',
+          questionText: 'How would you retry failed requests?',
+          userAnswer: 'I would retry a few times.',
+        },
+      ],
+    });
+
+    assert.equal(result.score, 70);
+    assert.equal(result.questionEvaluations[0].score, 80);
+    assert.equal(result.questionEvaluations[0].confidenceEvidence, 'I would start with a timeout.');
+    assert.equal(result.questionEvaluations[1].score, 60);
+    assert.equal(calls, 3);
+  });
+
+  test('rejects confidence claims without an exact answer-text quote', async () => {
+    globalThis.fetch = async () => streamingJsonResponse({
+      questionNumber: 1,
+      technicalCorrectness: 8,
+      conceptualUnderstanding: 8,
+      problemSolving: 8,
+      completeness: 8,
+      relevance: 8,
+      clarity: 8,
+      communication: 8,
+      resumeProjectKnowledge: 8,
+      confidence: 8,
+      confidenceEvidence: 'I am certain.',
+      feedback: 'Clear answer.',
+      strengths: [],
+      improvements: [],
+      incorrectConcepts: [],
+      topicsToStudy: [],
+    });
+
+    await assert.rejects(
+      interviewAiService.evaluateInterview({
+        interview,
+        history: [{
+          questionIndex: 1,
+          questionType: 'technical',
+          questionText: 'Explain a cache.',
+          userAnswer: 'A cache stores frequently accessed data.',
+        }],
       }),
       (error) => error.code === 'INVALID_INTERVIEW_AI_RESPONSE'
     );

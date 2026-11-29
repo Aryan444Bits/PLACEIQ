@@ -7,9 +7,14 @@ const studentId = '222222222222222222222222';
 
 const compareValue = (actual, expected) => {
   if (expected && typeof expected === 'object' && !(expected instanceof Date)) {
-    if ('$in' in expected) return expected.$in.includes(actual);
-    if ('$gt' in expected) return new Date(actual) > expected.$gt;
-    if ('$ne' in expected) return actual !== expected.$ne;
+    if ('$in' in expected && !expected.$in.includes(actual)) return false;
+    if ('$gt' in expected && !(new Date(actual) > expected.$gt)) return false;
+    if ('$gte' in expected && !(new Date(actual) >= expected.$gte)) return false;
+    if ('$lt' in expected && !(actual < expected.$lt)) return false;
+    if ('$lte' in expected && !(new Date(actual) <= expected.$lte)) return false;
+    if ('$ne' in expected && actual === expected.$ne) return false;
+    if ('$exists' in expected && Boolean(actual !== undefined) !== expected.$exists) return false;
+    return true;
   }
   if (actual instanceof Date && expected instanceof Date) return actual.getTime() === expected.getTime();
   return String(actual ?? '') === String(expected ?? '');
@@ -17,6 +22,7 @@ const compareValue = (actual, expected) => {
 
 const matches = (document, filter) => Object.entries(filter).every(([key, expected]) => {
   if (key === '$or') return expected.some((condition) => matches(document, condition));
+  if (key === '$and') return expected.every((condition) => matches(document, condition));
   return compareValue(document[key], expected);
 });
 
@@ -38,16 +44,27 @@ class FakeQuery {
     return this;
   }
 
+  skip(count) {
+    this.items = this.items.slice(count);
+    return this;
+  }
+
+  limit(count) {
+    this.items = this.items.slice(0, count);
+    return this;
+  }
+
   then(resolve, reject) {
     return Promise.resolve(this.items).then(resolve, reject);
   }
 }
 
-const createHarness = ({ profileData, resumeData } = {}) => {
+const createHarness = ({ profileData, resumeData, evaluationFailures = 0 } = {}) => {
   const interviews = [];
   const messages = [];
   let nextMessageId = 0;
   let turnCount = 0;
+  let finalEvaluationCount = 0;
   const defaultProfile = {
     skills: [{ name: 'Node.js' }, { name: 'MongoDB' }],
     projects: [{ title: 'CareerSync', description: 'A career preparation platform', technologies: ['Node.js'] }],
@@ -73,9 +90,21 @@ const createHarness = ({ profileData, resumeData } = {}) => {
     async findOne(filter) {
       return interviews.find((document) => matches(document, filter)) || null;
     },
+    find(filter) {
+      return new FakeQuery(interviews.filter((document) => matches(document, filter)));
+    },
+    async countDocuments(filter) {
+      return interviews.filter((document) => matches(document, filter)).length;
+    },
+    async updateMany(filter, update) {
+      const documents = interviews.filter((document) => matches(document, filter));
+      documents.forEach((document) => Object.assign(document, update.$set || {}));
+      return { matchedCount: documents.length, modifiedCount: documents.length };
+    },
     async create(values) {
       const document = {
         _id: interviewId,
+        createdAt: new Date(),
         questionsAnswered: 0,
         currentQuestionNumber: 0,
         evaluationStatus: 'not_started',
@@ -187,12 +216,42 @@ const createHarness = ({ profileData, resumeData } = {}) => {
       };
     },
     async evaluateInterview() {
+      finalEvaluationCount += 1;
+      if (evaluationFailures > 0) {
+        evaluationFailures -= 1;
+        throw Object.assign(new Error('Temporary final evaluation failure.'), {
+          code: 'INTERVIEW_AI_TIMEOUT',
+          statusCode: 504,
+        });
+      }
+      const history = messages;
       return {
         score: 75,
         strengths: ['Clear reasoning'],
         weaknesses: [],
+        incorrectConcepts: [],
         recommendations: ['Discuss trade-offs'],
+        topicsToStudy: ['Distributed systems'],
         overallSummary: 'Professional interview summary.',
+        questionEvaluations: history.map((message) => ({
+          questionNumber: message.questionIndex,
+          score: 75,
+          technicalCorrectness: 7.5,
+          conceptualUnderstanding: 7.5,
+          problemSolving: 7,
+          completeness: 7,
+          relevance: 8,
+          clarity: 8,
+          communication: 8,
+          resumeProjectKnowledge: 6,
+          confidence: null,
+          confidenceEvidence: null,
+          feedback: 'Clear answer.',
+          strengths: ['Clear reasoning'],
+          improvements: ['Discuss trade-offs'],
+          incorrectConcepts: [],
+          topicsToStudy: ['Distributed systems'],
+        })),
       };
     },
   };
@@ -204,7 +263,13 @@ const createHarness = ({ profileData, resumeData } = {}) => {
     ProfileModel: { findOne: async () => profileData === undefined ? defaultProfile : profileData },
     ai,
   });
-  return { service, interviews, messages, get turnCount() { return turnCount; } };
+  return {
+    service,
+    interviews,
+    messages,
+    get turnCount() { return turnCount; },
+    get finalEvaluationCount() { return finalEvaluationCount; },
+  };
 };
 
 describe('mock interview conversation service', () => {
@@ -261,8 +326,181 @@ describe('mock interview conversation service', () => {
     assert.equal(completed.currentState, 'completed');
     assert.equal(completed.questionsAnswered, 2);
     assert.equal(completed.feedbackSummary.overallSummary, 'Professional interview summary.');
+    assert.equal(completed.report.overallScore, 75);
+    assert.equal(completed.report.questions.length, 2);
+    assert.equal(completed.report.questions[0].evaluation.score, 75);
     assert.equal(harness.messages.length, 2);
     assert.equal(session.currentState, 'created');
+  });
+
+  test('allows early finish after an answer and returns the persisted report', async () => {
+    const harness = createHarness();
+    await harness.service.createSession({
+      studentId,
+      targetRole: 'Backend Engineer',
+      category: 'technical',
+      difficulty: 'medium',
+      durationMinutes: 15,
+    });
+    await harness.service.join({ interviewId, studentId });
+    await harness.service.start({ interviewId, studentId });
+    await harness.service.answer({
+      interviewId,
+      studentId,
+      questionNumber: 1,
+      answer: 'I would validate requests and define clear API boundaries.',
+    });
+
+    const completed = await harness.service.finish({ interviewId, studentId });
+    assert.equal(completed.currentState, 'completed');
+    assert.equal(completed.completionReason, 'manual');
+    assert.equal(completed.report.questionsAnswered, 1);
+    assert.equal(harness.interviews[0].evaluationAttempts, 1);
+
+    const duplicateFinish = await harness.service.finish({ interviewId, studentId });
+    assert.equal(duplicateFinish.currentState, 'completed');
+    assert.equal(duplicateFinish.report.overallScore, 75);
+    assert.equal(harness.interviews[0].evaluationAttempts, 1);
+  });
+
+  test('preserves the conversation and permits retry when final evaluation fails', async () => {
+    const harness = createHarness({ evaluationFailures: 1 });
+    await harness.service.createSession({
+      studentId,
+      targetRole: 'Backend Engineer',
+      category: 'technical',
+      difficulty: 'medium',
+      durationMinutes: 15,
+    });
+    await harness.service.join({ interviewId, studentId });
+    await harness.service.start({ interviewId, studentId });
+    await harness.service.answer({
+      interviewId,
+      studentId,
+      questionNumber: 1,
+      answer: 'I would validate requests and define clear API boundaries.',
+    });
+
+    await assert.rejects(
+      harness.service.finish({ interviewId, studentId }),
+      (error) => error.code === 'INTERVIEW_AI_TIMEOUT'
+    );
+    assert.equal(harness.interviews[0].currentState, 'completing');
+    assert.equal(harness.interviews[0].evaluationStatus, 'failed');
+    assert.equal(harness.messages.length, 2);
+
+    const retried = await harness.service.finish({ interviewId, studentId });
+    assert.equal(retried.currentState, 'completed');
+    assert.equal(retried.evaluationStatus, 'completed');
+    assert.equal(retried.report.questions.length, 2);
+    assert.equal(harness.interviews[0].evaluationAttempts, 2);
+  });
+
+  test('finalizes expired sessions from the persisted server deadline', async () => {
+    const harness = createHarness();
+    await harness.service.createSession({
+      studentId,
+      targetRole: 'Backend Engineer',
+      category: 'technical',
+      difficulty: 'medium',
+      durationMinutes: 15,
+    });
+    await harness.service.join({ interviewId, studentId });
+    await harness.service.start({ interviewId, studentId });
+    harness.interviews[0].endTime = new Date(Date.now() - 1000);
+    const expired = await harness.service.expireDue();
+
+    assert.equal(expired.length, 1);
+    assert.equal(expired[0].currentState, 'completed');
+    assert.equal(expired[0].completionReason, 'timeout');
+    assert.equal(expired[0].report.completionStatus, 'completed');
+    await assert.rejects(
+      harness.service.answer({
+        interviewId,
+        studentId,
+        questionNumber: 1,
+        answer: 'Too late.',
+      }),
+      (error) => error.code === 'INTERVIEW_EXPIRED'
+    );
+  });
+
+  test('recovers a pre-start expiry without requesting an AI evaluation', async () => {
+    const harness = createHarness();
+    await harness.service.createSession({
+      studentId,
+      targetRole: 'Backend Engineer',
+      category: 'technical',
+      difficulty: 'medium',
+      durationMinutes: 15,
+    });
+    harness.interviews[0].joinExpiresAt = new Date(Date.now() - 1000);
+
+    const recovered = await harness.service.recoverPending();
+    assert.equal(recovered, undefined);
+    assert.equal(harness.interviews[0].currentState, 'expired');
+    assert.equal(harness.interviews[0].evaluationStatus, 'completed');
+    assert.equal(harness.interviews[0].overallScore, 0);
+  });
+
+  test('recovers and evaluates an expired active interview after a server restart', async () => {
+    const harness = createHarness();
+    await harness.service.createSession({
+      studentId,
+      targetRole: 'Backend Engineer',
+      category: 'technical',
+      difficulty: 'medium',
+      durationMinutes: 15,
+    });
+    await harness.service.join({ interviewId, studentId });
+    await harness.service.start({ interviewId, studentId });
+    await harness.service.answer({
+      interviewId,
+      studentId,
+      questionNumber: 1,
+      answer: 'I would validate requests and define clear API boundaries.',
+    });
+    harness.interviews[0].endTime = new Date(Date.now() - 1000);
+
+    await harness.service.recoverPending();
+
+    assert.equal(harness.interviews[0].currentState, 'completed');
+    assert.equal(harness.interviews[0].completionReason, 'timeout');
+    assert.equal(harness.interviews[0].evaluationStatus, 'completed');
+    assert.equal(harness.interviews[0].elapsedSeconds >= 0, true);
+  });
+
+  test('waits for in-flight answer processing before starting timeout evaluation', async () => {
+    const harness = createHarness();
+    await harness.service.createSession({
+      studentId,
+      targetRole: 'Backend Engineer',
+      category: 'technical',
+      difficulty: 'medium',
+      durationMinutes: 15,
+    });
+    await harness.service.join({ interviewId, studentId });
+    await harness.service.start({ interviewId, studentId });
+
+    const answerPromise = harness.service.answer({
+      interviewId,
+      studentId,
+      questionNumber: 1,
+      answer: 'I would validate requests and define clear API boundaries.',
+    });
+    while (harness.turnCount === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+    harness.interviews[0].endTime = new Date(Date.now() - 1000);
+
+    await harness.service.expireDue();
+    assert.equal(harness.interviews[0].currentState, 'completing');
+    assert.equal(harness.finalEvaluationCount, 0);
+
+    const completed = await answerPromise;
+    assert.equal(completed.currentState, 'completed');
+    assert.equal(completed.completionReason, 'timeout');
+    assert.equal(completed.questionsAnswered, 1);
+    assert.equal(harness.finalEvaluationCount, 1);
+    assert.equal(harness.messages.length, 1);
   });
 
   test('continues with target-role questions when confirmed resume data is unavailable', async () => {

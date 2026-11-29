@@ -7,11 +7,14 @@ import { StudentProfile } from '../models/studentProfile.model.js';
 import interviewAiService from './interviewAi.service.js';
 
 const terminalStates = new Set(['completed', 'expired', 'failed']);
-const expirableStates = ['created', 'waiting', 'active', 'processing', 'completing'];
+const expirableStates = ['created', 'waiting', 'active', 'processing'];
 const START_WINDOW_MS = 15 * 60 * 1000;
 const MAX_ANSWER_BYTES = 10000;
 const PROCESSING_WAIT_MS = 130000;
 const PROCESSING_STALE_MS = env.OPENROUTER_TIMEOUT_MS * (env.OPENROUTER_MAX_RETRIES + 1) * 2 + 60000;
+const MAX_EVALUATION_ATTEMPTS = 3;
+
+const utcTimestamp = (value) => (value ? new Date(value).toISOString() : null);
 
 const serviceError = (code, message, statusCode) => {
   const error = new Error(message);
@@ -111,13 +114,17 @@ const toPublicSession = (interview, question = null) => {
     durationMinutes: interview.durationMinutes,
     totalQuestions: interview.totalQuestions,
     questionsAnswered: interview.questionsAnswered,
+    evaluationAttempts: interview.evaluationAttempts || 0,
     currentQuestionNumber: interview.currentQuestionNumber,
     currentState: interview.currentState,
     sessionStatus: interview.sessionStatus,
     evaluationStatus: interview.evaluationStatus,
-    startedAt: interview.startedAt,
-    joinExpiresAt: interview.joinExpiresAt,
-    endTime: interview.endTime,
+    completionReason: interview.completionReason || null,
+    startedAt: utcTimestamp(interview.startedAt),
+    joinExpiresAt: utcTimestamp(interview.joinExpiresAt),
+    endTime: utcTimestamp(interview.endTime),
+    serverTime: new Date(now).toISOString(),
+    durationSeconds: interview.durationMinutes * 60,
     remainingSeconds: interview.endTime
       ? Math.max(0, Math.ceil((new Date(interview.endTime).getTime() - now) / 1000))
       : null,
@@ -127,7 +134,7 @@ const toPublicSession = (interview, question = null) => {
       questionText: question.questionText,
     } : null,
     overallScore: interview.overallScore,
-    feedbackSummary: interview.currentState === 'completed' ? interview.feedbackSummary : null,
+    feedbackSummary: interview.evaluationStatus === 'completed' ? interview.feedbackSummary : null,
   };
 };
 
@@ -214,13 +221,91 @@ class MockInterviewService {
   async getSession({ interviewId, studentId }) {
     const interview = await this.findOwned(interviewId, studentId);
     const messageFields = 'questionIndex questionType questionText userAnswer answeredAt';
-    const fields = interview.currentState === 'completed' ? `${messageFields} evaluation` : messageFields;
+    const fields = interview.evaluationStatus === 'completed' ? `${messageFields} evaluation` : messageFields;
     const messages = await this.Message.find({ interviewId: interview._id })
       .sort({ questionIndex: 1 })
       .select(fields);
     return {
       ...toPublicSession(interview),
       conversationHistory: messages,
+    };
+  }
+
+  async getReport({ interviewId, studentId }) {
+    const interview = await this.findOwned(interviewId, studentId);
+    const messages = await this.Message.find({ interviewId: interview._id })
+      .sort({ questionIndex: 1 })
+      .select('questionIndex questionType questionText userAnswer answeredAt evaluation');
+    const session = toPublicSession(interview);
+    return {
+      id: session.id,
+      title: session.title,
+      targetRole: session.targetRole,
+      category: session.category,
+      difficulty: session.difficulty,
+      completionStatus: interview.currentState,
+      completionReason: interview.completionReason || null,
+      evaluationStatus: interview.evaluationStatus,
+      evaluationAttempts: interview.evaluationAttempts || 0,
+      durationMinutes: interview.durationMinutes,
+      durationSeconds: interview.durationMinutes * 60,
+      elapsedSeconds: interview.elapsedSeconds ?? (interview.startedAt
+        ? Math.max(0, Math.floor(((interview.endedAt || new Date()) - interview.startedAt) / 1000))
+        : 0),
+      startedAt: utcTimestamp(interview.startedAt),
+      endTime: utcTimestamp(interview.endTime),
+      endedAt: utcTimestamp(interview.endedAt),
+      completedAt: utcTimestamp(interview.completedAt),
+      questionsAsked: messages.length,
+      questionsAnswered: interview.questionsAnswered,
+      questions: messages.map((message) => ({
+        questionNumber: message.questionIndex,
+        questionType: message.questionType,
+        questionText: message.questionText,
+        answer: message.userAnswer,
+        answeredAt: utcTimestamp(message.answeredAt),
+        evaluation: interview.evaluationStatus === 'completed' ? message.evaluation : null,
+      })),
+      overallScore: interview.evaluationStatus === 'completed' ? interview.overallScore : null,
+      feedback: interview.evaluationStatus === 'completed' ? interview.feedbackSummary : null,
+    };
+  }
+
+  async getHistory({ studentId, page = 1, limit = 20 }) {
+    const safePage = Number.isInteger(Number(page)) ? Math.max(1, Number(page)) : 1;
+    const safeLimit = Number.isInteger(Number(limit)) ? Math.min(100, Math.max(1, Number(limit))) : 20;
+    const [interviews, total] = await Promise.all([
+      this.Interview.find({ studentId })
+        .sort({ createdAt: -1 })
+        .skip((safePage - 1) * safeLimit)
+        .limit(safeLimit)
+        .select('title targetRole category difficulty durationMinutes questionsAnswered totalQuestions currentState sessionStatus evaluationStatus completionReason overallScore createdAt completedAt'),
+      this.Interview.countDocuments({ studentId }),
+    ]);
+    return {
+      items: interviews.map((interview) => ({
+        id: interview._id.toString(),
+        title: interview.title,
+        targetRole: interview.targetRole,
+        category: interview.category,
+        difficulty: interview.difficulty,
+        durationMinutes: interview.durationMinutes,
+        questionsAnswered: interview.questionsAnswered,
+        totalQuestions: interview.totalQuestions,
+        completionStatus: interview.currentState,
+        sessionStatus: interview.sessionStatus,
+        evaluationStatus: interview.evaluationStatus,
+        completionReason: interview.completionReason || null,
+        overallScore: interview.evaluationStatus === 'completed' ? interview.overallScore : null,
+        createdAt: utcTimestamp(interview.createdAt),
+        completedAt: utcTimestamp(interview.completedAt),
+      })),
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        pages: Math.ceil(total / safeLimit),
+      },
     };
   }
 
@@ -311,7 +396,11 @@ class MockInterviewService {
             ? interview.currentQuestionNumber + 1
             : interview.currentQuestionNumber,
           processingStartedAt: null,
-          ...(isLastQuestion ? { evaluationStatus: 'not_started' } : {}),
+          ...(isLastQuestion ? {
+            evaluationStatus: 'pending',
+            completionReason: 'questions_complete',
+            endedAt: new Date(),
+          } : {}),
         },
         ...(hasAnswer ? { $inc: { questionsAnswered: 1 } } : {}),
       },
@@ -324,8 +413,14 @@ class MockInterviewService {
     const deadline = Date.now() + PROCESSING_WAIT_MS;
     while (Date.now() < deadline) {
       const latest = await this.findOwned(interview._id, interview.studentId);
+      if (latest.currentState === 'completing') return this.completeInterview(latest);
+      if (latest.currentState === 'completed' || latest.currentState === 'expired') {
+        return toPublicSession(latest);
+      }
       if (this.hasExpired(latest)) {
         await this.expire(latest._id);
+        const afterExpiration = await this.findOwned(latest._id, latest.studentId);
+        if (afterExpiration.currentState === 'completing') return this.completeInterview(afterExpiration);
         throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
       }
       if (latest.currentState === 'processing') {
@@ -345,6 +440,14 @@ class MockInterviewService {
 
   async processSavedAnswer(interview, answeredMessage, onQuestionDelta) {
     const questionNumber = answeredMessage.questionIndex;
+    let finalizingTimeout = false;
+    const finalizeTimedOutInterview = async () => {
+      await this.expire(interview._id);
+      const latest = await this.findOwned(interview._id, interview.studentId);
+      if (latest.currentState !== 'completing' || latest.completionReason !== 'timeout') return null;
+      finalizingTimeout = true;
+      return this.completeInterview(latest, { processingSettled: true });
+    };
     try {
       const history = await this.Message.find({ interviewId: interview._id })
         .sort({ questionIndex: 1 })
@@ -356,15 +459,22 @@ class MockInterviewService {
           ? (event) => onQuestionDelta({ ...event, questionNumber: questionNumber + 1 })
           : undefined,
       });
-      await this.Message.updateOne(
-        { _id: answeredMessage._id },
-        { $set: { evaluation: turn.evaluation } }
-      );
 
-      if (this.hasExpired(interview)) {
-        await this.expire(interview._id);
+      let latest = await this.findOwned(interview._id, interview.studentId);
+      if (latest.currentState === 'completing' && latest.completionReason === 'timeout') {
+        finalizingTimeout = true;
+        return this.completeInterview(latest, { processingSettled: true });
+      }
+      if (this.hasExpired(latest)) {
+        const completed = await finalizeTimedOutInterview();
+        if (completed) return completed;
         throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
       }
+
+      await this.Message.updateOne(
+        { _id: answeredMessage._id, evaluation: null },
+        { $set: { evaluation: turn.evaluation } }
+      );
 
       if (turn.shouldFollowUp && questionNumber < interview.totalQuestions) {
         const nextQuestionNumber = questionNumber + 1;
@@ -405,10 +515,16 @@ class MockInterviewService {
         );
         if (active) return toPublicSession(active, nextQuestion);
 
-        const latest = await this.findOwned(interview._id, interview.studentId);
-        if (latest.currentState === 'expired' || this.hasExpired(latest)) {
-          await this.expire(latest._id);
+        latest = await this.findOwned(interview._id, interview.studentId);
+        if (latest.currentState === 'completing' && latest.completionReason === 'timeout') {
           await this.Message.deleteOne({ _id: nextQuestion._id, userAnswer: null });
+          finalizingTimeout = true;
+          return this.completeInterview(latest, { processingSettled: true });
+        }
+        if (latest.currentState === 'expired' || this.hasExpired(latest)) {
+          const completed = await finalizeTimedOutInterview();
+          await this.Message.deleteOne({ _id: nextQuestion._id, userAnswer: null });
+          if (completed) return completed;
           throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
         }
         if (latest.currentState === 'processing') {
@@ -428,17 +544,24 @@ class MockInterviewService {
         {
           $set: {
             currentState: 'completing',
-            evaluationStatus: 'not_started',
+            evaluationStatus: 'pending',
             processingStartedAt: null,
+            completionReason: 'questions_complete',
+            endedAt: new Date(),
           },
           $inc: { questionsAnswered: 1 },
         },
         { new: true }
       );
       if (completing) return this.completeInterview(completing);
-      const latest = await this.findOwned(interview._id, interview.studentId);
+      latest = await this.findOwned(interview._id, interview.studentId);
+      if (latest.currentState === 'completing' && latest.completionReason === 'timeout') {
+        finalizingTimeout = true;
+        return this.completeInterview(latest, { processingSettled: true });
+      }
       if (latest.currentState === 'expired' || this.hasExpired(latest)) {
-        await this.expire(latest._id);
+        const completed = await finalizeTimedOutInterview();
+        if (completed) return completed;
         throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
       }
       if (latest.currentState === 'waiting') {
@@ -446,7 +569,12 @@ class MockInterviewService {
       }
       return toPublicSession(latest, await this.findCurrentQuestion(latest));
     } catch (error) {
+      if (finalizingTimeout) throw error;
       const latest = await this.findOwned(interview._id, interview.studentId);
+      if (latest.currentState === 'completing' && latest.completionReason === 'timeout') {
+        finalizingTimeout = true;
+        return this.completeInterview(latest, { processingSettled: true });
+      }
       if (latest.currentState === 'processing') {
         const isLastQuestion = questionNumber >= latest.totalQuestions;
         const reset = await this.Interview.findOneAndUpdate(
@@ -461,7 +589,13 @@ class MockInterviewService {
               currentState: isLastQuestion ? 'completing' : 'waiting',
               ...(isLastQuestion ? {} : { currentQuestionNumber: questionNumber + 1 }),
               processingStartedAt: null,
-              ...(isLastQuestion ? { evaluationStatus: 'not_started' } : {}),
+              ...(isLastQuestion
+                ? {
+                  evaluationStatus: 'pending',
+                  completionReason: 'questions_complete',
+                  endedAt: new Date(),
+                }
+                : {}),
             },
             $inc: { questionsAnswered: 1 },
           },
@@ -492,8 +626,14 @@ class MockInterviewService {
   }
 
   async ensureCurrentQuestion(interview, { onQuestionDelta } = {}) {
+    if (interview.currentState === 'completing') return this.completeInterview(interview);
+    if (interview.currentState === 'completed' || interview.currentState === 'expired') {
+      return toPublicSession(interview);
+    }
     if (this.hasExpired(interview)) {
       await this.expire(interview._id);
+      const latest = await this.findOwned(interview._id, interview.studentId);
+      if (latest.currentState === 'completing') return this.completeInterview(latest);
       throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
     }
     const recovered = await this.reconcileAnsweredQuestion(interview, onQuestionDelta);
@@ -569,6 +709,7 @@ class MockInterviewService {
           currentState: 'processing',
           currentQuestionNumber: questionNumber,
           sessionStatus: 'active',
+          endTime: { $gt: new Date() },
         },
         {
           $set: { currentState: 'active', processingStartedAt: null },
@@ -586,6 +727,9 @@ class MockInterviewService {
       return this.waitForProcessing(latest, onQuestionDelta);
     } catch (error) {
       const latest = await this.findOwned(interview._id, interview.studentId);
+      if (latest.currentState === 'completing' && latest.completionReason === 'timeout') {
+        return this.completeInterview(latest, { processingSettled: true });
+      }
       if (latest.currentState === 'processing' && latest.currentQuestionNumber === questionNumber) {
         await this.Interview.updateOne(
           { _id: latest._id, currentState: 'processing', currentQuestionNumber: questionNumber },
@@ -602,6 +746,12 @@ class MockInterviewService {
     }
     answer = answer.trim();
     let interview = await this.findOwned(interviewId, studentId);
+    if (interview.currentState === 'completing' || interview.currentState === 'completed') {
+      if (interview.completionReason === 'timeout') {
+        throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
+      }
+      throw serviceError('INTERVIEW_NOT_ACTIVE', 'This interview is no longer accepting answers.', 409);
+    }
     if (this.hasExpired(interview)) {
       await this.expire(interview._id);
       throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
@@ -633,6 +783,30 @@ class MockInterviewService {
       throw serviceError('INTERVIEW_NOT_ACTIVE', 'This is not the active interview question.', 409);
     }
 
+    const claimed = await this.Interview.findOneAndUpdate(
+      {
+        _id: interview._id,
+        currentState: 'active',
+        currentQuestionNumber: questionNumber,
+        sessionStatus: 'active',
+        endTime: { $gt: new Date() },
+      },
+      { $set: { currentState: 'processing', processingStartedAt: new Date() } },
+      { new: true }
+    );
+    if (!claimed) {
+      const latest = await this.findOwned(interviewId, studentId);
+      if (latest.currentState === 'expired' || this.hasExpired(latest)) {
+        await this.expire(interview._id);
+        throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
+      }
+      if (latest.currentState === 'processing') {
+        await this.waitForProcessing(latest, onQuestionDelta);
+        return this.answer({ interviewId, studentId, questionNumber, answer, requestId, latencyMs, onQuestionDelta });
+      }
+      throw serviceError('INTERVIEW_NOT_ACTIVE', 'This interview is no longer processing the submitted answer.', 409);
+    }
+
     const savedAnswer = await this.Message.findOneAndUpdate(
       { _id: existing._id, userAnswer: null },
       {
@@ -646,25 +820,16 @@ class MockInterviewService {
       { new: true }
     );
     if (!savedAnswer) {
+      await this.Interview.updateOne(
+        {
+          _id: claimed._id,
+          currentState: 'processing',
+          currentQuestionNumber: questionNumber,
+          processingStartedAt: claimed.processingStartedAt,
+        },
+        { $set: { currentState: 'active', processingStartedAt: null } }
+      );
       return this.answer({ interviewId, studentId, questionNumber, answer, requestId, latencyMs, onQuestionDelta });
-    }
-
-    const claimed = await this.Interview.findOneAndUpdate(
-      {
-        _id: interview._id,
-        currentState: 'active',
-        currentQuestionNumber: questionNumber,
-        sessionStatus: 'active',
-      },
-      { $set: { currentState: 'processing', processingStartedAt: new Date() } },
-      { new: true }
-    );
-    if (!claimed) {
-      const latest = await this.findOwned(interviewId, studentId);
-      if (latest.currentState === 'processing') {
-        return { duplicate: false, ...await this.waitForProcessing(latest, onQuestionDelta) };
-      }
-      throw serviceError('INTERVIEW_NOT_ACTIVE', 'This interview is no longer processing the submitted answer.', 409);
     }
     return this.processSavedAnswer(claimed, savedAnswer, onQuestionDelta);
   }
@@ -678,38 +843,104 @@ class MockInterviewService {
     return toPublicSession(interview, current);
   }
 
-  async completeInterview(interview) {
-    if (interview.currentState === 'completed') return toPublicSession(interview);
-    if (this.hasExpired(interview)) {
-      await this.expire(interview._id);
-      throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
+  async completeInterview(interview, { processingSettled = false } = {}) {
+    if (interview.currentState === 'completed') {
+      return {
+        ...toPublicSession(interview),
+        report: await this.getReport({ interviewId: interview._id, studentId: interview.studentId }),
+      };
+    }
+    const staleBefore = new Date(Date.now() - PROCESSING_STALE_MS);
+    if (!processingSettled
+      && interview.completionReason === 'timeout'
+      && interview.processingStartedAt
+      && new Date(interview.processingStartedAt) > staleBefore) {
+      return toPublicSession(interview);
     }
     const claimed = await this.Interview.findOneAndUpdate(
       {
         _id: interview._id,
         currentState: 'completing',
-        evaluationStatus: { $in: ['not_started', 'failed'] },
+        evaluationStatus: { $in: ['not_started', 'pending', 'failed'] },
+        $and: [
+          {
+            $or: [
+              { evaluationAttempts: { $lt: MAX_EVALUATION_ATTEMPTS } },
+              { evaluationAttempts: { $exists: false } },
+            ],
+          },
+          ...(processingSettled ? [] : [{
+            $or: [
+              { processingStartedAt: null },
+              { processingStartedAt: { $lte: staleBefore } },
+            ],
+          }]),
+        ],
       },
-      { $set: { evaluationStatus: 'processing', processingStartedAt: new Date() } },
+      {
+        $set: { evaluationStatus: 'processing', processingStartedAt: new Date() },
+        $inc: { evaluationAttempts: 1 },
+      },
       { new: true }
     );
     if (!claimed) {
       const current = await this.findOwned(interview._id, interview.studentId);
+      if (current.evaluationStatus === 'failed'
+        && (current.evaluationAttempts || 0) >= MAX_EVALUATION_ATTEMPTS) {
+        throw serviceError('INTERVIEW_EVALUATION_RETRY_LIMIT', 'Final evaluation retry limit reached.', 409);
+      }
+      if (current.currentState === 'completed') {
+        return {
+          ...toPublicSession(current),
+          report: await this.getReport({ interviewId: current._id, studentId: current.studentId }),
+        };
+      }
       return toPublicSession(current);
     }
 
     try {
       const history = await this.Message.find({ interviewId: claimed._id })
         .sort({ questionIndex: 1 })
-        .select('questionText userAnswer');
+        .select('questionIndex questionType questionText userAnswer answeredAt');
       const evaluation = await this.ai.evaluateInterview({ interview: claimed, history });
-      if (this.hasExpired(claimed)) {
-        await this.expire(claimed._id);
-        throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
-      }
+      await Promise.all(evaluation.questionEvaluations.map((item) => this.Message.updateOne(
+        { interviewId: claimed._id, questionIndex: item.questionNumber },
+        {
+          $set: {
+            evaluation: {
+              score: item.score,
+              correctness: item.technicalCorrectness,
+              clarity: item.clarity,
+              depth: item.conceptualUnderstanding,
+              conceptualUnderstanding: item.conceptualUnderstanding,
+              problemSolving: item.problemSolving,
+              relevance: item.relevance,
+              communication: item.communication,
+              confidence: item.confidence,
+              confidenceEvidence: item.confidenceEvidence,
+              resumeProjectKnowledge: item.resumeProjectKnowledge,
+              completeness: item.completeness,
+              feedback: item.feedback,
+              strengths: item.strengths,
+              improvements: item.improvements,
+              incorrectConcepts: item.incorrectConcepts,
+              topicsToStudy: item.topicsToStudy,
+            },
+          },
+        }
+      )));
+
       const completedAt = new Date();
+      const endedAt = claimed.endedAt || completedAt;
+      const elapsedSeconds = claimed.startedAt
+        ? Math.max(0, Math.floor((new Date(endedAt).getTime() - new Date(claimed.startedAt).getTime()) / 1000))
+        : 0;
       const completed = await this.Interview.findOneAndUpdate(
-        { _id: claimed._id, currentState: 'completing', evaluationStatus: 'processing' },
+        {
+          _id: claimed._id,
+          currentState: 'completing',
+          evaluationStatus: 'processing',
+        },
         {
           $set: {
             currentState: 'completed',
@@ -721,62 +952,97 @@ class MockInterviewService {
             feedbackSummary: {
               strengths: evaluation.strengths,
               weaknesses: evaluation.weaknesses,
+              incorrectConcepts: evaluation.incorrectConcepts,
               recommendations: evaluation.recommendations,
+              topicsToStudy: evaluation.topicsToStudy,
               overallSummary: evaluation.overallSummary,
+              questionEvaluations: evaluation.questionEvaluations,
             },
             completedAt,
-            endedAt: completedAt,
+            elapsedSeconds,
             holdsStudentLock: false,
           },
         },
         { new: true }
       );
-      return toPublicSession(completed || await this.findOwned(claimed._id, claimed.studentId));
+      if (completed) {
+        return {
+          ...toPublicSession(completed),
+          report: await this.getReport({ interviewId: completed._id, studentId: completed.studentId }),
+        };
+      }
+
+      const latest = await this.findOwned(claimed._id, claimed.studentId);
+      if (latest.currentState === 'completed') {
+        return {
+          ...toPublicSession(latest),
+          report: await this.getReport({ interviewId: latest._id, studentId: latest.studentId }),
+        };
+      }
+      return toPublicSession(latest);
     } catch (error) {
-      if (error.code === 'INTERVIEW_EXPIRED') throw error;
       const failed = await this.Interview.updateOne(
         { _id: claimed._id, currentState: 'completing', evaluationStatus: 'processing' },
-        {
-          $set: {
-            currentState: 'failed',
-            sessionStatus: 'failed',
-            status: 'abandoned',
-            evaluationStatus: 'failed',
-            processingStartedAt: null,
-            endedAt: new Date(),
-            holdsStudentLock: false,
-          },
-        }
+        { $set: { evaluationStatus: 'failed', processingStartedAt: null } }
       );
       if (!failed.matchedCount && !failed.modifiedCount) {
         const latest = await this.findOwned(claimed._id, claimed.studentId);
-        if (latest.currentState === 'expired') {
-          throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
+        if (latest.evaluationStatus === 'completed') {
+          return {
+            ...toPublicSession(latest),
+            report: await this.getReport({ interviewId: latest._id, studentId: latest.studentId }),
+          };
         }
         throw error;
       }
-      error.interviewId = claimed._id.toString();
-      error.interviewState = 'failed';
       throw error;
     }
   }
 
   async finish({ interviewId, studentId }) {
-    const interview = await this.findOwned(interviewId, studentId);
-    if (interview.currentState === 'completed') return toPublicSession(interview);
+    let interview = await this.findOwned(interviewId, studentId);
+    if (interview.currentState === 'completed') return this.completeInterview(interview);
+    if (interview.currentState === 'completing') return this.completeInterview(interview);
+    if (this.hasExpired(interview)) {
+      await this.expire(interview._id);
+      throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
+    }
     if (!['active', 'waiting'].includes(interview.currentState) || !interview.questionsAnswered) {
       throw serviceError('INTERVIEW_NOT_FINISHABLE', 'Answer at least one question before finishing the interview.', 409);
     }
+    const now = new Date();
     const completing = await this.Interview.findOneAndUpdate(
-      { _id: interview._id, currentState: { $in: ['active', 'waiting'] }, sessionStatus: 'active' },
-      { $set: { currentState: 'completing', evaluationStatus: 'not_started' } },
+      {
+        _id: interview._id,
+        currentState: { $in: ['active', 'waiting'] },
+        sessionStatus: 'active',
+        questionsAnswered: { $gte: 1 },
+        endTime: { $gt: now },
+      },
+      {
+        $set: {
+          currentState: 'completing',
+          evaluationStatus: 'pending',
+          completionReason: 'manual',
+          processingStartedAt: null,
+          endedAt: now,
+        },
+      },
       { new: true }
-    ) || await this.findOwned(interviewId, studentId);
-    return this.completeInterview(completing);
+    );
+    if (completing) return this.completeInterview(completing);
+    interview = await this.findOwned(interviewId, studentId);
+    if (interview.currentState === 'completing') return this.completeInterview(interview);
+    if (this.hasExpired(interview)) {
+      await this.expire(interview._id);
+      throw serviceError('INTERVIEW_EXPIRED', 'The interview duration has ended.', 409);
+    }
+    throw serviceError('INTERVIEW_NOT_FINISHABLE', 'This interview cannot be finished in its current state.', 409);
   }
 
   async resume({ interviewId, studentId, onQuestionDelta }) {
     let interview = await this.findOwned(interviewId, studentId);
+    if (interview.currentState === 'completing') return this.completeInterview(interview);
     if (terminalStates.has(interview.currentState) || interview.sessionStatus !== 'active') {
       throw serviceError('INTERVIEW_NOT_RESUMABLE', 'This interview can no longer be resumed.', 409);
     }
@@ -798,30 +1064,102 @@ class MockInterviewService {
 
   async expire(interviewId) {
     const now = new Date();
-    return this.Interview.findOneAndUpdate(
-      {
-        _id: interviewId,
-        sessionStatus: 'active',
-        currentState: { $in: expirableStates },
-        $or: [
-          { endTime: { $lte: now } },
-          { startedAt: null, joinExpiresAt: { $lte: now } },
-        ],
-      },
+    const expiredFilter = {
+      _id: interviewId,
+      sessionStatus: 'active',
+      currentState: { $in: expirableStates },
+      $or: [
+        { endTime: { $lte: now } },
+        { startedAt: null, joinExpiresAt: { $lte: now } },
+      ],
+    };
+    const due = await this.Interview.findOne(expiredFilter);
+    if (!due) return null;
+
+    if (due.startedAt) {
+      const currentQuestion = due.currentState === 'processing'
+        ? await this.Message.findOne({
+          interviewId: due._id,
+          questionIndex: due.currentQuestionNumber,
+        })
+        : null;
+      const pendingAnswer = Boolean(currentQuestion?.userAnswer);
+      const completing = await this.Interview.findOneAndUpdate(
+        expiredFilter,
+        {
+          $set: {
+            currentState: 'completing',
+            evaluationStatus: 'pending',
+            completionReason: 'timeout',
+            endedAt: due.endTime || now,
+            ...(due.currentState === 'processing' ? {} : { processingStartedAt: null }),
+          },
+          ...(pendingAnswer ? { $inc: { questionsAnswered: 1 } } : {}),
+        },
+        { new: true }
+      );
+      if (!completing) return null;
+      if (due.currentState === 'processing') return toPublicSession(completing);
+      return this.completeInterview(completing);
+    }
+
+    const expired = await this.Interview.findOneAndUpdate(
+      expiredFilter,
       {
         $set: {
           currentState: 'expired',
           sessionStatus: 'expired',
           status: 'abandoned',
-          endedAt: now,
+          evaluationStatus: 'completed',
+          completionReason: 'pre_start_timeout',
+          overallScore: 0,
+          feedbackSummary: {
+            strengths: [],
+            weaknesses: [],
+            incorrectConcepts: [],
+            recommendations: [],
+            topicsToStudy: [],
+            overallSummary: 'The interview expired before it was started.',
+            questionEvaluations: [],
+          },
+          endedAt: due.joinExpiresAt || now,
+          completedAt: now,
+          elapsedSeconds: 0,
           holdsStudentLock: false,
         },
       },
       { new: true }
     );
+    return expired ? {
+      ...toPublicSession(expired),
+      report: await this.getReport({ interviewId: expired._id, studentId: expired.studentId }),
+    } : null;
+  }
+
+  async expireDue() {
+    const now = new Date();
+    const due = await this.Interview.find({
+      sessionStatus: 'active',
+      currentState: { $in: expirableStates },
+      $or: [
+        { endTime: { $lte: now } },
+        { startedAt: null, joinExpiresAt: { $lte: now } },
+      ],
+    }).select('_id');
+    const expired = [];
+    for (const { _id } of due) {
+      try {
+        const result = await this.expire(_id);
+        if (result) expired.push(result);
+      } catch (error) {
+        console.error(`Interview expiration finalization failed for ${_id}:`, error.message);
+      }
+    }
+    return expired;
   }
 
   async recoverPending() {
+    await this.expireDue();
     const staleBefore = new Date(Date.now() - PROCESSING_STALE_MS);
     const processing = await this.Interview.find({
       currentState: 'processing',
@@ -849,7 +1187,17 @@ class MockInterviewService {
     const pending = await this.Interview.find({
       currentState: 'completing',
       sessionStatus: 'active',
-      evaluationStatus: { $in: ['not_started', 'failed'] },
+      $or: [
+        { evaluationStatus: { $in: ['not_started', 'failed'] } },
+        {
+          evaluationStatus: 'pending',
+          processingStartedAt: null,
+        },
+        {
+          evaluationStatus: 'pending',
+          processingStartedAt: { $lte: staleBefore },
+        },
+      ],
     });
     for (const interview of pending) {
       try {
@@ -858,15 +1206,6 @@ class MockInterviewService {
         console.error(`Interview recovery failed for ${interview._id}:`, error.message);
       }
     }
-    const expired = await this.Interview.find({
-      sessionStatus: 'active',
-      currentState: { $in: expirableStates },
-      $or: [
-        { endTime: { $lte: new Date() } },
-        { startedAt: null, joinExpiresAt: { $lte: new Date() } },
-      ],
-    }).select('_id');
-    await Promise.all(expired.map(({ _id }) => this.expire(_id)));
   }
 }
 

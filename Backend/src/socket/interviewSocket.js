@@ -109,24 +109,25 @@ export const attachInterviewSockets = (
     io.to(roomFor(interviewId)).emit(eventName, question);
   };
 
-  const startTimer = (interviewId, endTime) => {
+  const startTimer = (interviewId, session) => {
+    const endTime = session?.endTime;
     if (!endTime || timers.has(interviewId)) return;
     const tick = async () => {
       const remainingSeconds = Math.max(0, Math.ceil((new Date(endTime).getTime() - Date.now()) / 1000));
-      io.to(roomFor(interviewId)).emit('interview:timer', { interviewId, remainingSeconds });
+      io.to(roomFor(interviewId)).emit('interview:timer', {
+        interviewId,
+        startedAt: session.startedAt || null,
+        endTime: new Date(endTime).toISOString(),
+        durationSeconds: session.durationSeconds || (session.durationMinutes ? session.durationMinutes * 60 : null),
+        serverTime: new Date().toISOString(),
+        remainingSeconds,
+      });
       if (remainingSeconds > 0) return;
       clearInterval(timers.get(interviewId));
       timers.delete(interviewId);
-      lastQuestionEmitted.delete(interviewId);
       try {
         const expired = await service.expire(interviewId);
-        if (expired) {
-          io.to(roomFor(interviewId)).emit('interview:completed', {
-            interviewId,
-            currentState: 'expired',
-            sessionStatus: 'expired',
-          });
-        }
+        if (expired) completeEvent(interviewId, expired);
       } catch (error) {
         console.error(`Interview timer failed for ${interviewId}:`, error.message);
       }
@@ -146,6 +147,23 @@ export const attachInterviewSockets = (
       lastQuestionEmitted.delete(interviewId);
     }
   };
+
+  let expirySweepRunning = false;
+  const runExpirySweep = async () => {
+    if (expirySweepRunning || typeof service.expireDue !== 'function') return;
+    expirySweepRunning = true;
+    try {
+      const expired = await service.expireDue();
+      expired.forEach((session) => completeEvent(session.id, session));
+    } catch (error) {
+      console.error('Interview expiration sweep failed:', error.message);
+    } finally {
+      expirySweepRunning = false;
+    }
+  };
+  const expirySweepTimer = setInterval(runExpirySweep, 5000);
+  expirySweepTimer.unref();
+  void runExpirySweep();
 
   io.on('connection', (socket) => {
     const requireJoinedRoom = (interviewId) => {
@@ -172,11 +190,33 @@ export const attachInterviewSockets = (
               sessionStatus: 'failed',
             });
           } else if (safeError.code === 'INTERVIEW_EXPIRED' && validateInterviewId(payload)) {
-            socket.emit('interview:completed', {
+            let completion = {
               interviewId: payload.interviewId,
               currentState: 'expired',
               sessionStatus: 'expired',
-            });
+            };
+            if (typeof service.getReport === 'function') {
+              try {
+                const report = await service.getReport({
+                  interviewId: payload.interviewId,
+                  studentId: socket.data.user.id,
+                });
+                if (report.evaluationStatus === 'completed') {
+                  completion = {
+                    ...completion,
+                    currentState: report.completionStatus,
+                    sessionStatus: report.completionStatus === 'completed' ? 'completed' : 'expired',
+                    report,
+                  };
+                } else {
+                  completion = null;
+                }
+              } catch (reportError) {
+                console.error(`Interview report lookup failed for ${payload.interviewId}:`, reportError.message);
+                completion = null;
+              }
+            }
+            if (completion) io.to(roomFor(payload.interviewId)).emit('interview:completed', completion);
           }
           socket.emit('interview:error', safeError);
           ack({ success: false, error: safeError });
@@ -197,7 +237,7 @@ export const attachInterviewSockets = (
       });
       await socket.join(roomFor(payload.interviewId));
       socket.emit('interview:joined', session);
-      if (session.endTime) startTimer(payload.interviewId, session.endTime);
+      if (session.endTime) startTimer(payload.interviewId, session);
       return session;
     });
 
@@ -223,13 +263,13 @@ export const attachInterviewSockets = (
         onStarted: (startedSession) => {
           startedEventEmitted = true;
           io.to(roomFor(payload.interviewId)).emit('interview:started', startedSession);
-          startTimer(payload.interviewId, startedSession.endTime);
+          startTimer(payload.interviewId, startedSession);
         },
       });
       if (!startedEventEmitted) io.to(roomFor(payload.interviewId)).emit('interview:started', session);
       if (session.currentState === 'active' && session.question) {
         emitRoomQuestion(payload.interviewId, 'interview:question', session.question);
-        if (!startedEventEmitted) startTimer(payload.interviewId, session.endTime);
+        if (!startedEventEmitted) startTimer(payload.interviewId, session);
       }
       completeEvent(payload.interviewId, session);
       return session;
@@ -266,7 +306,7 @@ export const attachInterviewSockets = (
       if (!result.duplicate && result.question && result.question.questionNumber > payload.questionNumber) {
         emitRoomQuestion(payload.interviewId, 'interview:next_question', result.question);
       }
-      if (result.endTime) startTimer(payload.interviewId, result.endTime);
+      if (result.endTime) startTimer(payload.interviewId, result);
       completeEvent(payload.interviewId, result);
       return result;
     });
@@ -308,7 +348,7 @@ export const attachInterviewSockets = (
       await socket.join(roomFor(payload.interviewId));
       socket.emit('interview:joined', session);
       if (session.question) socket.emit('interview:question', session.question);
-      if (session.endTime) startTimer(payload.interviewId, session.endTime);
+      if (session.endTime) startTimer(payload.interviewId, session);
       completeEvent(payload.interviewId, session);
       return session;
     });
@@ -323,6 +363,7 @@ export const attachInterviewSockets = (
   });
 
   io.on('close', () => {
+    clearInterval(expirySweepTimer);
     for (const timer of timers.values()) clearInterval(timer);
     timers.clear();
     lastQuestionEmitted.clear();

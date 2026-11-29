@@ -35,3 +35,28 @@ export const getMockInterview = async (req, res, next) => {
     return next(error);
   }
 };
+
+export const getMockInterviewReport = async (req, res, next) => {
+  try {
+    const report = await mockInterviewService.getReport({
+      interviewId: req.params.id,
+      studentId: req.user._id,
+    });
+    return res.status(200).json({ success: true, data: { report } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getMockInterviewHistory = async (req, res, next) => {
+  try {
+    const history = await mockInterviewService.getHistory({
+      studentId: req.user._id,
+      page: req.query.page,
+      limit: req.query.limit,
+    });
+    return res.status(200).json({ success: true, data: history });
+  } catch (error) {
+    return next(error);
+  }
+};

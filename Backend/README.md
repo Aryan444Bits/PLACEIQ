@@ -42,6 +42,8 @@ snapshotted into the private interview session; missing resume information does 
 prevent a role-focused interview. A student may hold only one active interview. A
 created session must be started within 15 minutes. `GET
 /api/v1/interviews/:id` returns that student's saved session and conversation history.
+`GET /api/v1/interviews/history` returns paginated interview history, and
+`GET /api/v1/interviews/:id/report` returns the saved conversation and final report.
 Answer processing is serialized per interview in MongoDB. AI question generation
 evaluates each answer internally, decides whether another question is useful, and
 persists that evaluation privately until the interview is complete. OpenRouter
@@ -60,7 +62,8 @@ user IDs are ignored. Join a session before starting or answering:
    `requestId` and `latencyMs` are optional; an identical repeat for the same
    question is idempotent.
 4. Client may emit `interview:finish` with `{ "interviewId" }` after answering at
-   least one question.
+   least one question. The same event can retry a failed final evaluation up to the
+   backend retry limit.
 5. After reconnect, client emits `interview:resume` with `{ "interviewId" }` to
    restore the persisted current question and remaining server-side time.
 
@@ -69,9 +72,17 @@ Each client action supports a Socket.IO acknowledgement:
 `{ "success": false, "error": { "code", "message" } }`.
 Server events are `interview:joined`, `interview:started`, `interview:question`,
 `interview:answer_received`, `interview:next_question`, `interview:timer`,
-`interview:completed`, and `interview:error`. The current question, answers, and
-session lifecycle are persisted in MongoDB; OpenRouter settings above are used for
-question generation and final evaluation. Configure `OPENROUTER_TIMEOUT_MS`,
+`interview:completed`, and `interview:error`. Timer events include UTC `startedAt`,
+`endTime`, and `serverTime`, plus the configured `durationSeconds` and authoritative
+`remainingSeconds`. The backend enforces the saved deadline, finalizes expired
+sessions even after a restart, and does not pause time for disconnected students.
+The final score is calculated from a fixed weighted rubric; per-question scores,
+feedback, recommendations, and the complete conversation are persisted in the
+report. A failed evaluation preserves the conversation and can be retried.
+
+The current question, answers, and session lifecycle are persisted in MongoDB;
+OpenRouter settings above are used for question generation and final evaluation.
+Configure `OPENROUTER_TIMEOUT_MS`,
 `OPENROUTER_MAX_RETRIES`, `OPENROUTER_CONTEXT_MAX_CHARS`, and
 `OPENROUTER_STREAMING` in the backend environment to tune request timeouts, retry
 limits, prompt context bounds, and backend streaming. Token usage is logged when

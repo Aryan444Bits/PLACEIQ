@@ -2,6 +2,20 @@ import mongoose from 'mongoose';
 
 const { Schema, model } = mongoose;
 
+const evaluationSchema = new Schema(
+  {
+    score: { type: Number, min: 0, max: 100, default: null },
+    strengths: { type: [String], default: [] },
+    weaknesses: { type: [String], default: [] },
+    incorrectConcepts: { type: [String], default: [] },
+    recommendations: { type: [String], default: [] },
+    topicsToStudy: { type: [String], default: [] },
+    overallSummary: { type: String, default: null },
+    questionEvaluations: { type: [Schema.Types.Mixed], default: [] },
+  },
+  { _id: false }
+);
+
 const mockInterviewSchema = new Schema(
   {
     studentId: {
@@ -82,8 +96,18 @@ const mockInterviewSchema = new Schema(
     },
     evaluationStatus: {
       type: String,
-      enum: ['not_started', 'processing', 'completed', 'failed'],
+      enum: ['not_started', 'pending', 'processing', 'completed', 'failed'],
       default: 'not_started',
+    },
+    evaluationAttempts: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    completionReason: {
+      type: String,
+      enum: ['manual', 'timeout', 'questions_complete', 'pre_start_timeout'],
+      default: null,
     },
     joinExpiresAt: {
       type: Date,
@@ -95,6 +119,11 @@ const mockInterviewSchema = new Schema(
     },
     endedAt: {
       type: Date,
+      default: null,
+    },
+    elapsedSeconds: {
+      type: Number,
+      min: 0,
       default: null,
     },
     conversationHistory: [{
@@ -118,12 +147,7 @@ const mockInterviewSchema = new Schema(
       max: 100,
       default: null,
     },
-    feedbackSummary: {
-      strengths: { type: [String], default: [] },
-      weaknesses: { type: [String], default: [] },
-      recommendations: { type: [String], default: [] },
-      overallSummary: { type: String, default: null },
-    },
+    feedbackSummary: { type: evaluationSchema, default: () => ({}) },
     startedAt: {
       type: Date,
       default: null,

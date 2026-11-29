@@ -27,10 +27,15 @@ const makeService = () => ({
   },
   async start({ studentId }) {
     serviceCalls.push({ method: 'start', studentId });
+    const startedAt = new Date();
     return {
       id: interviewId,
       currentState: 'active',
       sessionStatus: 'active',
+      startedAt: startedAt.toISOString(),
+      endTime: new Date(startedAt.getTime() + 60000).toISOString(),
+      durationMinutes: 1,
+      durationSeconds: 60,
       question: firstQuestion,
     };
   },
@@ -63,6 +68,9 @@ const makeService = () => ({
   },
   async expire() {
     return null;
+  },
+  async expireDue() {
+    return [];
   },
 });
 
@@ -128,8 +136,15 @@ describe('authenticated interview sockets', () => {
     const joined = await expectAck(student, 'interview:join', { interviewId });
     assert.equal(joined.success, true);
 
+    const timerEvent = new Promise((resolve) => student.once('interview:timer', resolve));
     const started = await expectAck(student, 'interview:start', { interviewId });
     assert.equal(started.data.question.questionNumber, 1);
+    const timer = await timerEvent;
+    assert.equal(timer.durationSeconds, 60);
+    assert.equal(timer.remainingSeconds > 0, true);
+    assert.equal(Number.isNaN(Date.parse(timer.startedAt)), false);
+    assert.equal(Number.isNaN(Date.parse(timer.endTime)), false);
+    assert.equal(Number.isNaN(Date.parse(timer.serverTime)), false);
     const answered = await expectAck(student, 'interview:answer', {
       interviewId,
       questionNumber: 1,
@@ -150,5 +165,10 @@ describe('authenticated interview sockets', () => {
         { method: 'resume', studentId: 'student-1' },
       ]
     );
+
+    const completedEvent = new Promise((resolve) => reconnectedStudent.once('interview:completed', resolve));
+    const finished = await expectAck(reconnectedStudent, 'interview:finish', { interviewId });
+    assert.equal(finished.data.currentState, 'completed');
+    assert.equal((await completedEvent).currentState, 'completed');
   });
 });

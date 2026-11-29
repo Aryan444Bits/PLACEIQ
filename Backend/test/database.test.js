@@ -212,6 +212,13 @@ describe('CareerSync AI Database Schema & Entity Tests', () => {
       ([idx, opts]) => idx.roadmapId === 1 && idx.week === 1 && idx.stepId === 1 && opts.unique === true
     );
     assert.ok(hasUniqueStepIndex, 'RoadmapProgress must have { roadmapId: 1, week: 1, stepId: 1 } unique index');
+
+    const activeRoadmapIndex = LearningRoadmap.schema.indexes().some(
+      ([idx, opts]) => idx.studentId === 1
+        && opts.unique === true
+        && opts.partialFilterExpression?.status === 'active'
+    );
+    assert.ok(activeRoadmapIndex, 'Students must not have duplicate active roadmaps');
   });
 
   test('8. ProjectReview GitHub URL Validation', async () => {

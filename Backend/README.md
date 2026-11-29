@@ -1,5 +1,32 @@
 # Backend API
 
+## Career preparation roadmaps
+
+All roadmap endpoints require the authenticated student's bearer token and are
+scoped to that student:
+
+- `POST /api/v1/students/me/roadmap` generates a roadmap once; if the student
+  already has one, the existing roadmap is returned instead. Optional request
+  fields are `targetRole`, `learningGoals`, `durationWeeks` (1-24), and
+  `hoursPerWeek` (1-40).
+- `GET /api/v1/students/me/roadmap` retrieves the current roadmap and each task's
+  progress status.
+- `PATCH /api/v1/students/me/roadmap/tasks/:stepId` accepts a task `status`
+  (`pending`, `in_progress`, or `completed`) and optional `notes`.
+- `GET /api/v1/students/me/roadmap/progress?week=1` returns weekly and overall
+  completion counts; omit `week` for all weeks.
+- `POST /api/v1/students/me/roadmap/regenerate` regenerates the current plan.
+  Completed tasks are carried forward by default; send `resetCompleted: true` to
+  clear their completion state. Omitted planning settings retain the existing
+  roadmap's values.
+
+OpenRouter receives the student's verified profile skills, confirmed resume
+details, completed mock-interview feedback, coding-challenge results, target
+role, and learning goals. AI output is schema-validated before persistence.
+Generated resource titles are labeled `ai_suggestion` and have no URL; this
+backend does not fabricate external links or currently maintain a catalog of
+verified learning resources.
+
 ## Coding challenges
 
 All routes below are under `/api/v1/challenges` and require a student bearer token,

@@ -5,12 +5,32 @@ const { Schema, model } = mongoose;
 const roadmapResourceSchema = new Schema(
   {
     title: { type: String, required: true, trim: true },
-    url: { type: String, required: true, trim: true },
+    url: { type: String, default: null, trim: true },
     type: {
       type: String,
       enum: ['video', 'article', 'documentation', 'practice', 'project'],
       default: 'article',
     },
+    source: {
+      type: String,
+      enum: ['verified', 'ai_suggestion'],
+      default: 'ai_suggestion',
+    },
+  },
+  { _id: false }
+);
+
+const roadmapTaskSchema = new Schema(
+  {
+    stepId: { type: String, required: true, trim: true },
+    day: { type: Number, required: true, min: 1, max: 7 },
+    title: { type: String, required: true, trim: true },
+    topic: { type: String, required: true, trim: true },
+    skillPriority: { type: String, required: true, trim: true },
+    practicalExercise: { type: String, required: true, trim: true },
+    completionCriteria: { type: String, required: true, trim: true },
+    estimatedMinutes: { type: Number, required: true, min: 5, max: 480 },
+    resources: { type: [roadmapResourceSchema], default: [] },
   },
   { _id: false }
 );
@@ -31,6 +51,18 @@ const roadmapMilestoneSchema = new Schema(
       type: String,
       required: true,
       trim: true,
+    },
+    weeklyGoals: {
+      type: [String],
+      default: [],
+    },
+    skillPriorities: {
+      type: [String],
+      default: [],
+    },
+    tasks: {
+      type: [roadmapTaskSchema],
+      default: [],
     },
     resources: {
       type: [roadmapResourceSchema],
@@ -54,6 +86,10 @@ const learningRoadmapSchema = new Schema(
       trim: true,
     },
     skillGaps: {
+      type: [String],
+      default: [],
+    },
+    learningGoals: {
       type: [String],
       default: [],
     },
@@ -93,6 +129,10 @@ const learningRoadmapSchema = new Schema(
 // Compound index to quickly fetch student active roadmaps
 learningRoadmapSchema.index({ studentId: 1, status: 1 });
 learningRoadmapSchema.index({ studentId: 1, createdAt: -1 });
+learningRoadmapSchema.index(
+  { studentId: 1 },
+  { unique: true, partialFilterExpression: { status: 'active' } }
+);
 
 export const LearningRoadmap = model('LearningRoadmap', learningRoadmapSchema);
 export default LearningRoadmap;

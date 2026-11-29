@@ -19,6 +19,7 @@ apiRouter.get('/', (req, res) => {
         health: '/health',
         auth: '/auth',
         students: '/students',
+        roadmaps: '/students/me/roadmap',
         challenges: '/challenges',
         interviews: '/interviews',
       },

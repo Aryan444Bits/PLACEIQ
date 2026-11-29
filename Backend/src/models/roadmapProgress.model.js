@@ -26,6 +26,12 @@ const roadmapProgressSchema = new Schema(
       required: [true, 'Step identifier is required'],
       trim: true,
     },
+    status: {
+      type: String,
+      enum: ['pending', 'in_progress', 'completed'],
+      default: 'pending',
+      index: true,
+    },
     title: {
       type: String,
       required: true,

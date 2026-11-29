@@ -13,6 +13,7 @@ import {
 } from '../controllers/student.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { handleResumeUpload } from '../middleware/upload.middleware.js';
+import roadmapRouter from './roadmap.routes.js';
 
 const studentRouter = Router();
 
@@ -29,6 +30,7 @@ studentRouter.post('/me/resume', authenticate, authorize('student'), handleResum
 studentRouter.get('/me/resume', authenticate, authorize('student'), getMyResume);
 studentRouter.get('/me/resume/download', authenticate, authorize('student'), downloadMyResume);
 studentRouter.delete('/me/resume', authenticate, authorize('student'), deleteMyResume);
+studentRouter.use('/me/roadmap', roadmapRouter);
 
 // ==========================================
 // Coordinator / Recruiter / Admin Routes

@@ -98,7 +98,16 @@ export const attachInterviewSockets = (
     },
   });
   const timers = new Map();
+  const lastQuestionEmitted = new Map();
   io.use(socketAuthentication(verify, findUser));
+
+  const emitRoomQuestion = (interviewId, eventName, question) => {
+    if (!question || !Number.isInteger(question.questionNumber)) return;
+    const previous = lastQuestionEmitted.get(interviewId) || 0;
+    if (question.questionNumber <= previous) return;
+    lastQuestionEmitted.set(interviewId, question.questionNumber);
+    io.to(roomFor(interviewId)).emit(eventName, question);
+  };
 
   const startTimer = (interviewId, endTime) => {
     if (!endTime || timers.has(interviewId)) return;
@@ -108,6 +117,7 @@ export const attachInterviewSockets = (
       if (remainingSeconds > 0) return;
       clearInterval(timers.get(interviewId));
       timers.delete(interviewId);
+      lastQuestionEmitted.delete(interviewId);
       try {
         const expired = await service.expire(interviewId);
         if (expired) {
@@ -133,6 +143,7 @@ export const attachInterviewSockets = (
       const timer = timers.get(interviewId);
       if (timer) clearInterval(timer);
       timers.delete(interviewId);
+      lastQuestionEmitted.delete(interviewId);
     }
   };
 
@@ -198,10 +209,17 @@ export const attachInterviewSockets = (
         throw error;
       }
       requireJoinedRoom(payload.interviewId);
+      const onQuestionDelta = ({ delta, reset, questionNumber }) => io.to(roomFor(payload.interviewId)).emit('interview:question:stream', {
+        interviewId: payload.interviewId,
+        questionNumber,
+        ...(delta ? { delta } : {}),
+        ...(reset ? { reset: true } : {}),
+      });
       let startedEventEmitted = false;
       const session = await service.start({
         interviewId: payload.interviewId,
         studentId: socket.data.user.id,
+        onQuestionDelta,
         onStarted: (startedSession) => {
           startedEventEmitted = true;
           io.to(roomFor(payload.interviewId)).emit('interview:started', startedSession);
@@ -210,7 +228,7 @@ export const attachInterviewSockets = (
       });
       if (!startedEventEmitted) io.to(roomFor(payload.interviewId)).emit('interview:started', session);
       if (session.currentState === 'active' && session.question) {
-        io.to(roomFor(payload.interviewId)).emit('interview:question', session.question);
+        emitRoomQuestion(payload.interviewId, 'interview:question', session.question);
         if (!startedEventEmitted) startTimer(payload.interviewId, session.endTime);
       }
       completeEvent(payload.interviewId, session);
@@ -225,6 +243,12 @@ export const attachInterviewSockets = (
         throw error;
       }
       requireJoinedRoom(payload.interviewId);
+      const onQuestionDelta = ({ delta, reset, questionNumber }) => io.to(roomFor(payload.interviewId)).emit('interview:question:stream', {
+        interviewId: payload.interviewId,
+        questionNumber,
+        ...(delta ? { delta } : {}),
+        ...(reset ? { reset: true } : {}),
+      });
       const result = await service.answer({
         interviewId: payload.interviewId,
         studentId: socket.data.user.id,
@@ -232,14 +256,15 @@ export const attachInterviewSockets = (
         answer: payload.answer.trim(),
         requestId: payload.requestId,
         latencyMs: payload.latencyMs,
+        onQuestionDelta,
       });
       io.to(roomFor(payload.interviewId)).emit('interview:answer_received', {
         interviewId: payload.interviewId,
         questionNumber: payload.questionNumber,
         duplicate: Boolean(result.duplicate),
       });
-      if (result.question && result.question.questionNumber > payload.questionNumber) {
-        io.to(roomFor(payload.interviewId)).emit('interview:next_question', result.question);
+      if (!result.duplicate && result.question && result.question.questionNumber > payload.questionNumber) {
+        emitRoomQuestion(payload.interviewId, 'interview:next_question', result.question);
       }
       if (result.endTime) startTimer(payload.interviewId, result.endTime);
       completeEvent(payload.interviewId, result);
@@ -269,9 +294,16 @@ export const attachInterviewSockets = (
         error.statusCode = 400;
         throw error;
       }
+      const onQuestionDelta = ({ delta, reset, questionNumber }) => io.to(roomFor(payload.interviewId)).emit('interview:question:stream', {
+        interviewId: payload.interviewId,
+        questionNumber,
+        ...(delta ? { delta } : {}),
+        ...(reset ? { reset: true } : {}),
+      });
       const session = await service.resume({
         interviewId: payload.interviewId,
         studentId: socket.data.user.id,
+        onQuestionDelta,
       });
       await socket.join(roomFor(payload.interviewId));
       socket.emit('interview:joined', session);
@@ -293,6 +325,7 @@ export const attachInterviewSockets = (
   io.on('close', () => {
     for (const timer of timers.values()) clearInterval(timer);
     timers.clear();
+    lastQuestionEmitted.clear();
   });
 
   return io;

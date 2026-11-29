@@ -35,9 +35,19 @@ Create a student-owned session with `POST /api/v1/interviews` using a student
 bearer token and `{ "targetRole", "category", "durationMinutes", "difficulty" }`.
 `category` is `technical`, `behavioral`, `mixed`, `project`, or `hr`;
 `durationMinutes` is a multiple of five from 5 through 90. An optional `resumeId`
-must refer to the student's active resume. A student may hold only one active
-interview. A created session must be started within 15 minutes. `GET
+must refer to the student's active, parsed, and confirmed resume. If omitted, the
+backend uses the student's active confirmed resume when available and combines it
+with saved profile skills, projects, experience, and education. Candidate context is
+snapshotted into the private interview session; missing resume information does not
+prevent a role-focused interview. A student may hold only one active interview. A
+created session must be started within 15 minutes. `GET
 /api/v1/interviews/:id` returns that student's saved session and conversation history.
+Answer processing is serialized per interview in MongoDB. AI question generation
+evaluates each answer internally, decides whether another question is useful, and
+persists that evaluation privately until the interview is complete. OpenRouter
+streaming emits `interview:question:stream` deltas (or `{ "reset": true }` when the
+stream falls back); only validated questions are emitted as `interview:question` or
+`interview:next_question`.
 
 Connect Socket.IO to the same backend origin with
 `auth: { token: "<JWT>" }` (or an `Authorization: Bearer <JWT>` handshake header).
@@ -61,5 +71,10 @@ Server events are `interview:joined`, `interview:started`, `interview:question`,
 `interview:answer_received`, `interview:next_question`, `interview:timer`,
 `interview:completed`, and `interview:error`. The current question, answers, and
 session lifecycle are persisted in MongoDB; OpenRouter settings above are used for
-question generation and final evaluation. Pending evaluations are recovered on
-server startup.
+question generation and final evaluation. Configure `OPENROUTER_TIMEOUT_MS`,
+`OPENROUTER_MAX_RETRIES`, `OPENROUTER_CONTEXT_MAX_CHARS`, and
+`OPENROUTER_STREAMING` in the backend environment to tune request timeouts, retry
+limits, prompt context bounds, and backend streaming. Token usage is logged when
+OpenRouter provides it. Pending evaluations and interrupted answer processing are
+recovered after their persisted processing lease is stale, avoiding duplicate AI
+requests when multiple backend instances are running.

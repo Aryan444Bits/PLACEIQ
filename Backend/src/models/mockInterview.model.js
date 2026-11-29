@@ -62,9 +62,17 @@ const mockInterviewSchema = new Schema(
     },
     currentState: {
       type: String,
-      enum: ['created', 'waiting', 'active', 'completing', 'completed', 'expired', 'failed'],
+      enum: ['created', 'waiting', 'active', 'processing', 'completing', 'completed', 'expired', 'failed'],
       default: 'created',
       index: true,
+    },
+    processingStartedAt: {
+      type: Date,
+      default: null,
+    },
+    interviewContext: {
+      type: Schema.Types.Mixed,
+      default: () => ({}),
     },
     sessionStatus: {
       type: String,

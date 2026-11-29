@@ -26,16 +26,33 @@ const projectReviewSchema = new Schema(
       required: true,
       trim: true,
     },
-    isPrivate: {
-      type: Boolean,
-      default: false,
-    },
+    isPrivate: { type: Boolean, default: null },
     repoMetadata: {
       stars: { type: Number, default: 0 },
       forks: { type: Number, default: 0 },
       primaryLanguage: { type: String, default: null },
       languages: { type: Map, of: Number, default: {} },
-      totalCommits: { type: Number, default: 0 },
+      totalCommits: { type: Number, default: null },
+      recentCommitCount: { type: Number, default: null },
+      description: { type: String, default: null },
+      defaultBranch: { type: String, default: null },
+      createdAt: { type: Date, default: null },
+      pushedAt: { type: Date, default: null },
+      license: { type: String, default: null },
+      archived: { type: Boolean, default: false },
+      sizeKb: { type: Number, default: 0 },
+    },
+    githubFacts: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    aiReview: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    contextPolicy: {
+      type: String,
+      default: 'GitHub metadata and repository structure only; source code and README text are not sent to AI.',
     },
     scores: {
       overall: { type: Number, min: 0, max: 100, default: null },

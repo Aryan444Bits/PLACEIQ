@@ -27,6 +27,34 @@ Generated resource titles are labeled `ai_suggestion` and have no URL; this
 backend does not fabricate external links or currently maintain a catalog of
 verified learning resources.
 
+## Repository project reviews
+
+These student-owned endpoints use the official GitHub REST API and require a
+student bearer token:
+
+- `POST /api/v1/students/me/project-reviews` with `{ "repoUrl" }` creates a
+  review. The URL must be an HTTPS `github.com/owner/repository` URL.
+- `GET /api/v1/students/me/project-reviews` returns that student's paginated
+  review history (`page`, `limit`).
+- `GET /api/v1/students/me/project-reviews/:id` retrieves one of that student's
+  saved reviews.
+
+The service retrieves public repository metadata, README structure signals,
+language statistics, a bounded directory/file listing, and up to ten recent
+commit timestamps. Missing README files, empty repositories, and sparse commit
+history are reported as facts rather than treated as evidence of poor quality.
+Binary, oversized, and sensitive-named files are excluded from the sample.
+Private repositories are rejected, including when a configured server token can
+see them.
+
+To protect repository data, OpenRouter receives only a bounded summary of public
+GitHub facts and file paths; source code, file contents, README text, commit
+messages, and contributor identities are not sent or stored. `githubFacts`
+contains retrieved facts and `aiReview` contains AI-generated judgments as
+separate fields. Configure `GITHUB_TOKEN` optionally for higher public API rate
+limits and `GITHUB_API_TIMEOUT_MS` for request timeouts. OpenRouter must be
+configured with `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`.
+
 ## Coding challenges
 
 All routes below are under `/api/v1/challenges` and require a student bearer token,

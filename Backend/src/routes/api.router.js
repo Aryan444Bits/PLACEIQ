@@ -20,6 +20,7 @@ apiRouter.get('/', (req, res) => {
         auth: '/auth',
         students: '/students',
         roadmaps: '/students/me/roadmap',
+        projectReviews: '/students/me/project-reviews',
         challenges: '/challenges',
         interviews: '/interviews',
       },

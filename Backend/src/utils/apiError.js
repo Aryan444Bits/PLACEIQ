@@ -27,6 +27,10 @@ export class ApiError extends Error {
     return new ApiError(403, message, code, details);
   }
 
+  static conflict(message = 'Conflict', code = 'CONFLICT', details = null) {
+    return new ApiError(409, message, code, details);
+  }
+
   static notFound(message = 'Resource Not Found', code = 'NOT_FOUND', details = null) {
     return new ApiError(404, message, code, details);
   }

@@ -63,7 +63,7 @@ const jobSchema = new Schema(
     },
     jobType: {
       type: String,
-      enum: ['full_time', 'internship', 'contract'],
+      enum: ['full_time', 'part_time', 'internship', 'contract'],
       required: [true, 'Job type is required'],
     },
     workplaceType: {
@@ -98,6 +98,10 @@ const jobSchema = new Schema(
       default: 1,
       min: 1,
     },
+    selectionProcess: {
+      type: [String],
+      default: [],
+    },
     deadline: {
       type: Date,
       required: [true, 'Application deadline is required'],
@@ -114,6 +118,14 @@ const jobSchema = new Schema(
       default: 0,
       min: 0,
     },
+    closedAt: {
+      type: Date,
+      default: null,
+    },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -124,6 +136,7 @@ const jobSchema = new Schema(
 jobSchema.index({ status: 1, deadline: 1 });
 jobSchema.index({ companyId: 1, status: 1 });
 jobSchema.index({ requiredSkills: 1, status: 1 });
+jobSchema.index({ location: 1, jobType: 1, status: 1 });
 
 export const Job = model('Job', jobSchema);
 export default Job;

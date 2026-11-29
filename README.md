@@ -291,32 +291,21 @@ VITE_API_URL=http://localhost:5000/api/v1
 
 | Method | Endpoint | Description | Access |
 |--------|----------|-------------|--------|
-| `POST` | `/jobs` | Create a job | 🏢 |
-| `GET` | `/jobs` | List jobs | Any |
-| `GET` | `/jobs/:id` | Job details | Any |
-| `PUT` | `/jobs/:id` | Update a job | 🏢 |
-| `DELETE` | `/jobs/:id` | Delete a job | 🏢 🛡️ |
-| `GET` | `/jobs/:id/match` | My match % with explanation | 🎓 |
-| `GET` | `/jobs/:id/candidates` | Ranked, explainable candidate list | 🏢 |
-| `POST` | `/jobs/:id/apply` | Apply to a job | 🎓 |
-| `GET` | `/applications/me` | Track my applications | 🎓 |
-| `PATCH` | `/applications/:id/status` | Shortlist / reject / select | 🏢 🧑‍💼 |
+| `POST` | `/jobs` | Create a draft job | Recruiter, coordinator, admin |
+| `GET` | `/jobs` | Search/filter jobs (students see eligible published jobs) | Authenticated |
+| `GET` | `/jobs/:id` | Retrieve job details | Authorized recruiter/coordinator/admin or eligible student |
+| `PUT` | `/jobs/:id` | Update job details | Owning company recruiter, coordinator, admin |
+| `PATCH` | `/jobs/:id/publish` | Publish a draft job | Owning company recruiter, coordinator, admin |
+| `PATCH` | `/jobs/:id/close` | Close a draft or published job | Owning company recruiter, coordinator, admin |
+| `DELETE` | `/jobs/:id` | Delete an empty draft or archive a job with application history | Owning company recruiter, coordinator, admin |
+| `POST` | `/jobs/:id/applications` | Apply using an owned, active, confirmed resume | Student |
+| `GET` | `/jobs/:id/applications` | Retrieve applicants and authorized profile/resume snapshots | Owning company recruiter, coordinator, admin |
+| `GET` | `/applications/me` | Retrieve application history and status history | Student |
+| `PATCH` | `/applications/:id/withdraw` | Withdraw an application before a final decision | Applicant student |
+| `PATCH` | `/applications/:id/status` | Review, shortlist, reject, or select an applicant | Owning company recruiter, coordinator, admin |
 
-<details>
-<summary><b>Example: <code>GET /jobs/:id/match</code></b></summary>
-
-```json
-{
-  "success": true,
-  "data": {
-    "matchScore": 91,
-    "matched": ["React", "JavaScript", "HTML", "CSS"],
-    "missing": ["Docker", "AWS"],
-    "explanation": "Strong frontend overlap; cloud and containerisation skills are missing."
-  }
-}
-```
-</details>
+Job creation starts in `draft`. Recruiters can manage only companies that list them as recruiters; coordinators and admins can manage all companies. Applications require a verified student profile and are checked against branch, graduation batch, CGPA, and active-backlog criteria. Duplicate applications are prevented by a unique database index, application reservation is atomic with job closure/deadline checks, and submitted resume metadata is snapshotted for application history.
+Deleting a resume that is already attached to an application removes it from the student’s active profile but retains its file for that application’s records.
 
 ### 🧭 Career Recommendations
 

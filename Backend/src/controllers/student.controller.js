@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import StudentProfile from '../models/studentProfile.model.js';
 import Resume from '../models/resume.model.js';
+import JobApplication from '../models/jobApplication.model.js';
 import storageService from '../services/storage.service.js';
 import { validateResumeFile } from '../utils/fileValidator.js';
 import {
@@ -297,6 +298,22 @@ export const deleteMyResume = async (req, res, next) => {
           code: 'RESUME_NOT_FOUND',
           message: 'No active resume found to delete.',
         },
+      });
+    }
+
+    const hasSubmittedApplications = await JobApplication.exists({ resumeId: resume._id });
+    if (hasSubmittedApplications) {
+      await Resume.updateOne(
+        { _id: resume._id, studentId: req.user._id },
+        { $set: { isActive: false } }
+      );
+      await StudentProfile.updateOne(
+        { userId: req.user._id, currentResumeId: resume._id },
+        { $set: { currentResumeId: null } }
+      );
+      return res.status(200).json({
+        success: true,
+        message: 'Resume removed from your active profile and retained for submitted applications.',
       });
     }
 

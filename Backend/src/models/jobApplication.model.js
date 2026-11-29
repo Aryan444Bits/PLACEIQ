@@ -1,11 +1,13 @@
 import mongoose from 'mongoose';
 
 const { Schema, model } = mongoose;
+const applicationStatuses = ['applied', 'under_review', 'shortlisted', 'rejected', 'selected', 'withdrawn'];
 
 const statusHistorySchema = new Schema(
   {
     status: {
       type: String,
+      enum: applicationStatuses,
       required: true,
     },
     changedAt: {
@@ -30,6 +32,18 @@ const matchAnalysisSchema = new Schema(
     matchedSkills: { type: [String], default: [] },
     missingSkills: { type: [String], default: [] },
     reasoning: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
+const resumeSnapshotSchema = new Schema(
+  {
+    fileName: { type: String, required: true },
+    fileUrl: { type: String, required: true },
+    fileSize: { type: Number, required: true },
+    mimeType: { type: String, required: true },
+    checksum: { type: String, required: true },
+    capturedAt: { type: Date, required: true, default: Date.now },
   },
   { _id: false }
 );
@@ -59,9 +73,13 @@ const jobApplicationSchema = new Schema(
       ref: 'Resume',
       required: [true, 'Resume reference used for application is required'],
     },
+    resumeSnapshot: {
+      type: resumeSnapshotSchema,
+      required: [true, 'A snapshot of the selected resume is required'],
+    },
     status: {
       type: String,
-      enum: ['applied', 'under_review', 'shortlisted', 'rejected', 'selected'],
+      enum: applicationStatuses,
       default: 'applied',
       index: true,
     },
@@ -99,6 +117,7 @@ jobApplicationSchema.index({ jobId: 1, studentId: 1 }, { unique: true });
 jobApplicationSchema.index({ studentId: 1, createdAt: -1 });
 jobApplicationSchema.index({ jobId: 1, status: 1 });
 jobApplicationSchema.index({ companyId: 1, status: 1 });
+jobApplicationSchema.index({ resumeId: 1 });
 
 export const JobApplication = model('JobApplication', jobApplicationSchema);
 export default JobApplication;

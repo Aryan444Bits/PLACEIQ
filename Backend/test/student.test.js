@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import mongoose from 'mongoose';
 import StudentProfile from '../src/models/studentProfile.model.js';
 import Resume from '../src/models/resume.model.js';
+import JobApplication from '../src/models/jobApplication.model.js';
 import storageService from '../src/services/storage.service.js';
 import { validateResumeFile } from '../src/utils/fileValidator.js';
 import {
@@ -712,6 +713,7 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
 
     test('deleteMyResume deletes ImageKit file, marks/deletes DB record, and unsets profile reference', async () => {
       const originalResumeFindOne = Resume.findOne;
+      const originalJobApplicationExists = JobApplication.exists;
       const originalResumeDeleteOne = Resume.deleteOne;
       const originalProfileUpdateOne = StudentProfile.updateOne;
       const originalDeleteResume = storageService.deleteResume;
@@ -721,6 +723,7 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
         fileId: 'ik-del-file-123',
         isActive: true,
       });
+      JobApplication.exists = async () => false;
 
       let imagekitDeletedFileId = null;
       storageService.deleteResume = async (fileId) => {
@@ -742,6 +745,7 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
       await deleteMyResume(req, res, () => {});
 
       Resume.findOne = originalResumeFindOne;
+      JobApplication.exists = originalJobApplicationExists;
       Resume.deleteOne = originalResumeDeleteOne;
       StudentProfile.updateOne = originalProfileUpdateOne;
       storageService.deleteResume = originalDeleteResume;
@@ -751,6 +755,54 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
       assert.strictEqual(imagekitDeletedFileId, 'ik-del-file-123');
       assert.strictEqual(resumeDeleted, true);
       assert.strictEqual(profileUnset, true);
+    });
+
+    test('deleteMyResume retains a resume that is attached to submitted applications', async () => {
+      const originalResumeFindOne = Resume.findOne;
+      const originalResumeUpdateOne = Resume.updateOne;
+      const originalJobApplicationExists = JobApplication.exists;
+      const originalResumeDeleteOne = Resume.deleteOne;
+      const originalProfileUpdateOne = StudentProfile.updateOne;
+      const originalDeleteResume = storageService.deleteResume;
+
+      Resume.findOne = async () => ({
+        _id: 'resume-used-by-application',
+        fileId: 'ik-retained-file',
+        isActive: true,
+      });
+      JobApplication.exists = async () => true;
+      let deactivated = false;
+      Resume.updateOne = async (_filter, update) => {
+        deactivated = update.$set.isActive === false;
+      };
+      let profileUnset = false;
+      StudentProfile.updateOne = async (_filter, update) => {
+        profileUnset = update.$set.currentResumeId === null;
+      };
+      let fileDeleted = false;
+      storageService.deleteResume = async () => {
+        fileDeleted = true;
+      };
+      let resumeDeleted = false;
+      Resume.deleteOne = async () => { resumeDeleted = true; };
+
+      const req = { user: studentUser };
+      const res = createMockRes();
+      await deleteMyResume(req, res, () => {});
+
+      Resume.findOne = originalResumeFindOne;
+      Resume.updateOne = originalResumeUpdateOne;
+      JobApplication.exists = originalJobApplicationExists;
+      Resume.deleteOne = originalResumeDeleteOne;
+      StudentProfile.updateOne = originalProfileUpdateOne;
+      storageService.deleteResume = originalDeleteResume;
+
+      assert.strictEqual(res.statusCode, 200);
+      assert.match(res.body.message, /retained for submitted applications/);
+      assert.strictEqual(deactivated, true);
+      assert.strictEqual(profileUnset, true);
+      assert.strictEqual(fileDeleted, false);
+      assert.strictEqual(resumeDeleted, false);
     });
 
     test('listStudents returns paginated student list for coordinator', async () => {

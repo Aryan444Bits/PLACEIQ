@@ -143,4 +143,22 @@ describe('CareerSync AI Backend Verification Tests', () => {
       assert.strictEqual(body.error.code, 'TOKEN_MISSING');
     }
   });
+
+  test('11. Job and application routes require authentication', async () => {
+    const responses = await Promise.all([
+      fetch(`${baseUrl}/api/v1/jobs`),
+      fetch(`${baseUrl}/api/v1/jobs/${'555555555555555555555555'}/applications`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resumeId: '666666666666666666666666' }),
+      }),
+      fetch(`${baseUrl}/api/v1/applications/me`),
+    ]);
+
+    for (const response of responses) {
+      assert.strictEqual(response.status, 401);
+      const body = await response.json();
+      assert.strictEqual(body.error.code, 'TOKEN_MISSING');
+    }
+  });
 });

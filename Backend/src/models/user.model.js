@@ -135,6 +135,8 @@ userSchema.pre('save', async function (next) {
   next();
 });
 
+userSchema.index({ role: 1, isActive: 1, createdAt: -1 });
+
 // Compare candidate password with stored hash
 userSchema.methods.comparePassword = async function (candidatePassword) {
   if (!this.password) {

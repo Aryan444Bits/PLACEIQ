@@ -70,6 +70,7 @@ const companySchema = new Schema(
 );
 
 companySchema.index({ name: 1 }, { unique: true });
+companySchema.index({ isVerified: 1, createdAt: -1 });
 
 export const Company = model('Company', companySchema);
 export default Company;

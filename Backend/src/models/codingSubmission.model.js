@@ -194,6 +194,7 @@ const codingSubmissionSchema = new Schema(
 );
 
 codingSubmissionSchema.index({ studentId: 1, challengeId: 1, createdAt: -1 });
+codingSubmissionSchema.index({ createdAt: 1, studentId: 1 });
 codingSubmissionSchema.index({ challengeId: 1, status: 1, pointsAwarded: -1, runtimeMs: 1 });
 codingSubmissionSchema.index(
   { studentId: 1, idempotencyKey: 1 },

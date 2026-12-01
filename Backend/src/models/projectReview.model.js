@@ -101,6 +101,7 @@ const projectReviewSchema = new Schema(
 // Compound index for finding student reviews and checking cached repository review
 projectReviewSchema.index({ studentId: 1, repoUrl: 1 });
 projectReviewSchema.index({ studentId: 1, createdAt: -1 });
+projectReviewSchema.index({ createdAt: 1, status: 1 });
 
 export const ProjectReview = model('ProjectReview', projectReviewSchema);
 export default ProjectReview;

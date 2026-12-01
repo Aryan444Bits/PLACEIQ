@@ -39,6 +39,44 @@ the API, and resource access is checked against the authenticated account:
   coordinator's drive scope and an existing selected application, then records
   the outcome history against that drive.
 
+## Administrator management and analytics
+
+All `/api/v1/admin` routes require an active administrator account. User lists
+support `page` (default 1), `limit` (default 20, maximum 100), `q`, `role`,
+`isActive`, `from`, and `to` where applicable. Searches can match account name
+or email, but responses omit email, password hashes, tokens, recruiter contact
+details, resume URLs, and other private fields. Resource lists are paginated and
+return only the fields needed for administration and monitoring.
+
+- `GET /api/v1/admin/users` and `/users/:userId` list and inspect accounts.
+  `GET /students`, `/coordinators`, and `/recruiters` provide role-specific
+  lists. `PATCH /users/:userId/status` accepts `{ "isActive": boolean }`;
+  deactivation revokes existing sessions. `PATCH /users/:userId/role` accepts
+  `{ "role": "student" | "coordinator" | "recruiter" | "admin" }` and revokes
+  existing sessions. Administrators cannot change their own account or remove
+  the last active administrator.
+- `GET /api/v1/admin/companies` supports `q` and `isVerified`.
+  `PATCH /companies/:companyId` updates validated company profile fields.
+  `PATCH /companies/:companyId/verification` accepts
+  `{ "isVerified": boolean }`; verification records the acting administrator
+  and timestamp. Coordinator scopes continue to be assigned through
+  `PUT /api/v1/coordinators/:coordinatorId/scopes`.
+- `GET /api/v1/admin/jobs`, `/challenges`, `/applications`, `/interviews`, and
+  `/project-reviews` provide paginated monitoring lists. Job and challenge
+  administration actions remain available through their existing
+  `/api/v1/jobs` and `/api/v1/challenges` endpoints.
+- `GET /api/v1/admin/analytics` returns total student, recruiter, and
+  coordinator accounts; active jobs; applications; distinct students with a
+  selected application; placement percentage; active challenges; distinct
+  coding and mock-interview participants and their activity counts; and the
+  average score from completed, scored mock interviews. Use optional ISO
+  `from` and `to` filters to constrain dated activity; date-only `to` includes
+  the full UTC day. Invalid dates and reversed ranges return `400`. Empty
+  datasets return zero counts and a `null` average when no interview scores
+  exist. Analytics use MongoDB aggregation pipelines, exclude orphaned
+  student activity from distinct participation counts, and are accessible only
+  to administrators.
+
 ## Job candidate recommendations
 
 Publishing a job automatically queues candidate matching in a backend worker.

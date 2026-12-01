@@ -116,6 +116,7 @@ jobApplicationSchema.index({ jobId: 1, studentId: 1 }, { unique: true });
 // Compound indexes for applicant tracking and recruiter dashboard queries
 jobApplicationSchema.index({ studentId: 1, createdAt: -1 });
 jobApplicationSchema.index({ jobId: 1, status: 1 });
+jobApplicationSchema.index({ status: 1, createdAt: -1 });
 jobApplicationSchema.index({ companyId: 1, status: 1 });
 jobApplicationSchema.index({ resumeId: 1 });
 

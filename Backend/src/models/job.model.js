@@ -174,6 +174,7 @@ const jobSchema = new Schema(
 
 // Compound indexes for active jobs search and company listings
 jobSchema.index({ status: 1, deadline: 1 });
+jobSchema.index({ status: 1, createdAt: -1 });
 jobSchema.index({ companyId: 1, status: 1 });
 jobSchema.index({ driveId: 1, status: 1 });
 jobSchema.index({ requiredSkills: 1, status: 1 });

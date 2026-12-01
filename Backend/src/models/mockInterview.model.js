@@ -165,6 +165,7 @@ const mockInterviewSchema = new Schema(
 // Compound index for student past interviews and status filtering
 mockInterviewSchema.index({ studentId: 1, createdAt: -1 });
 mockInterviewSchema.index({ studentId: 1, status: 1 });
+mockInterviewSchema.index({ createdAt: 1, evaluationStatus: 1, studentId: 1 });
 mockInterviewSchema.index(
   { studentId: 1 },
   {

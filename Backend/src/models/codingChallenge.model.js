@@ -265,6 +265,7 @@ codingChallengeSchema.pre('validate', function () {
 codingChallengeSchema.index({ isActive: 1, weekNumber: 1 });
 codingChallengeSchema.index({ difficulty: 1, isActive: 1 });
 codingChallengeSchema.index({ status: 1, startDate: 1, endDate: 1 });
+codingChallengeSchema.index({ status: 1, isActive: 1, startDate: 1, endDate: 1 });
 
 export const CodingChallenge = model('CodingChallenge', codingChallengeSchema);
 export default CodingChallenge;

@@ -55,8 +55,14 @@ const jobFieldsSchema = z.object({
 }).strict();
 
 const createJobSchema = jobFieldsSchema.extend({
-  companyId: objectIdSchema,
-}).superRefine(checkSalaryRange);
+  companyId: objectIdSchema.optional(),
+  driveId: objectIdSchema.optional(),
+}).superRefine((job, context) => {
+  if (!job.companyId && !job.driveId) {
+    context.addIssue({ code: 'custom', message: 'A company or placement drive is required.' });
+  }
+  checkSalaryRange(job, context);
+});
 
 const updateJobSchema = jobFieldsSchema.partial().extend({
   eligibilityCriteria: eligibilityFieldsSchema.partial().optional(),

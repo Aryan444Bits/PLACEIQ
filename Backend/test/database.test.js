@@ -39,6 +39,7 @@ describe('CareerSync AI Database Schema & Entity Tests', () => {
       'Job',
       'JobApplication',
       'Notification',
+      'PlacementDrive',
     ];
 
     for (const name of expectedModels) {

@@ -5,7 +5,6 @@
 const ALLOWED_BRANCHES = ['CSE', 'IT', 'ECE', 'EEE', 'ME', 'CE', 'OTHER'];
 const ALLOWED_SKILL_CATEGORIES = ['frontend', 'backend', 'database', 'devops', 'language', 'ai_ml', 'other'];
 const ALLOWED_SKILL_PROFICIENCY = ['beginner', 'intermediate', 'advanced'];
-const ALLOWED_PLACEMENT_STATUS = ['unplaced', 'placed', 'opted_out'];
 const ALLOWED_VERIFY_STATUS = ['verified', 'rejected'];
 
 /**
@@ -78,19 +77,6 @@ export const validateStudentProfileInput = (data = {}) => {
       };
     }
     sanitized.targetRole = data.targetRole.trim().slice(0, 100);
-  }
-
-  // Placement Status
-  if (data.placementStatus !== undefined) {
-    const status = String(data.placementStatus).toLowerCase().trim();
-    if (!ALLOWED_PLACEMENT_STATUS.includes(status)) {
-      return {
-        isValid: false,
-        code: 'INVALID_PLACEMENT_STATUS',
-        message: `Placement status must be one of: ${ALLOWED_PLACEMENT_STATUS.join(', ')}`,
-      };
-    }
-    sanitized.placementStatus = status;
   }
 
   // Skills

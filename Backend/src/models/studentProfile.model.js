@@ -103,6 +103,21 @@ const achievementItemSchema = new Schema(
   { _id: false }
 );
 
+const placementOutcomeSchema = new Schema(
+  {
+    status: {
+      type: String,
+      enum: ['unplaced', 'placed', 'opted_out'],
+      required: true,
+    },
+    driveId: { type: Schema.Types.ObjectId, ref: 'PlacementDrive', default: null },
+    jobId: { type: Schema.Types.ObjectId, ref: 'Job', default: null },
+    changedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    changedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const studentProfileSchema = new Schema(
   {
     userId: {
@@ -118,6 +133,12 @@ const studentProfileSchema = new Schema(
       sparse: true,
       trim: true,
       uppercase: true,
+    },
+    institution: {
+      type: String,
+      trim: true,
+      default: null,
+      index: true,
     },
     branch: {
       type: String,
@@ -204,6 +225,21 @@ const studentProfileSchema = new Schema(
       enum: ['unplaced', 'placed', 'opted_out'],
       default: 'unplaced',
       index: true,
+    },
+    placementDriveId: {
+      type: Schema.Types.ObjectId,
+      ref: 'PlacementDrive',
+      default: null,
+      index: true,
+    },
+    placementJobId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Job',
+      default: null,
+    },
+    placementHistory: {
+      type: [placementOutcomeSchema],
+      default: [],
     },
     currentResumeId: {
       type: Schema.Types.ObjectId,

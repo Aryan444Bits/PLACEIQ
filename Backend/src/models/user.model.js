@@ -4,6 +4,35 @@ import crypto from 'crypto';
 
 const { Schema, model } = mongoose;
 
+const coordinatorScopeSchema = new Schema(
+  {
+    institution: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    branches: {
+      type: [String],
+      enum: ['CSE', 'IT', 'ECE', 'EEE', 'ME', 'CE', 'OTHER'],
+      default: [],
+    },
+    batches: {
+      type: [{ type: Number, min: 2000, max: 2100 }],
+      default: [],
+    },
+  },
+  { _id: false }
+);
+
+const recruiterProfileSchema = new Schema(
+  {
+    jobTitle: { type: String, trim: true, maxlength: 100, default: '' },
+    phone: { type: String, trim: true, maxlength: 30, default: '' },
+    linkedinUrl: { type: String, trim: true, maxlength: 300, default: '' },
+  },
+  { _id: false }
+);
+
 const userSchema = new Schema(
   {
     name: {
@@ -37,6 +66,14 @@ const userSchema = new Schema(
       },
       default: 'student',
       index: true,
+    },
+    recruiterProfile: {
+      type: recruiterProfileSchema,
+      default: () => ({}),
+    },
+    coordinatorScopes: {
+      type: [coordinatorScopeSchema],
+      default: [],
     },
     avatarUrl: {
       type: String,

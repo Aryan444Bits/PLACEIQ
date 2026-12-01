@@ -1,5 +1,44 @@
 # Backend API
 
+## Recruitment and placement management
+
+All management routes require a bearer token. Role authorization is enforced by
+the API, and resource access is checked against the authenticated account:
+
+- Recruiters use `GET/PATCH /api/v1/recruiters/me` to manage their profile.
+  `GET /api/v1/companies/me`, `POST /api/v1/companies`, and
+  `PATCH /api/v1/companies/:companyId` manage companies; updates and job actions
+  are restricted to companies whose recruiter list contains the authenticated
+  recruiter. Job creation validates that company membership server-side.
+- Recruiters and coordinators manage jobs through `/api/v1/jobs`. Recruiter job
+  creation uses an authorized `companyId`. Coordinator job creation uses a
+  `driveId`; the API takes its company and eligibility criteria from that stored
+  drive. Applicants and application status are available through
+  `GET /api/v1/jobs/:jobId/applications` and
+  `PATCH /api/v1/applications/:applicationId/status`.
+- Administrators assign coordinator scope with
+  `PUT /api/v1/coordinators/:coordinatorId/scopes` and
+  `{ "scopes": [{ "institution", "branches", "batches" }] }`. An institution
+  scope has empty branch and batch arrays; branch, batch, or custom scope
+  combinations list the allowed values. An empty `scopes` array revokes access.
+  Institution assignment for students is administrator-only through
+  `PUT /api/v1/students/:studentId/institution`; students cannot set this
+  authorization field or their placement outcome.
+- Coordinators and administrators manage drives under
+  `/api/v1/placement-drives` (`GET`, `POST`, `GET/PUT/DELETE /:driveId`),
+  review scoped drive applications at `GET /:driveId/applications`, and monitor
+  progress at `GET /:driveId/progress`. Drive branch/batch restrictions must be
+  contained in the coordinator's assigned scope.
+- `GET /api/v1/students` is coordinator/admin-only and applies the coordinator's
+  institution/branch/batch scope. Recruiters can view student details or resumes
+  only for students who applied to one of their authorized companies' jobs.
+  Coordinators can verify profiles and update outcomes only within their scope
+  using `/api/v1/students/:studentId/verify` and
+  `/api/v1/students/:studentId/placement-status`.
+  A `placed` outcome includes `driveId` and `jobId`; the API verifies the
+  coordinator's drive scope and an existing selected application, then records
+  the outcome history against that drive.
+
 ## Career preparation roadmaps
 
 All roadmap endpoints require the authenticated student's bearer token and are

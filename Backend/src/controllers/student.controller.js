@@ -2,12 +2,44 @@ import mongoose from 'mongoose';
 import StudentProfile from '../models/studentProfile.model.js';
 import Resume from '../models/resume.model.js';
 import JobApplication from '../models/jobApplication.model.js';
+import Job from '../models/job.model.js';
+import Company from '../models/company.model.js';
 import storageService from '../services/storage.service.js';
 import { validateResumeFile } from '../utils/fileValidator.js';
 import {
   validateStudentProfileInput,
   validateVerifyStudentInput,
 } from '../validators/student.validator.js';
+import {
+  studentInstitutionSchema,
+  studentPlacementStatusSchema,
+} from '../validators/recruitment.validator.js';
+import { scopeMatchesStudent, studentScopeFilter } from '../utils/placementScope.js';
+import { jobApplicationService } from '../services/jobApplication.service.js';
+import ApiError from '../utils/apiError.js';
+
+const hasStudentAccess = async (profile, user) => {
+  if (user.role === 'admin') return true;
+  if (user.role === 'student') return String(profile.userId) === String(user._id);
+  if (user.role === 'coordinator') return scopeMatchesStudent(user.coordinatorScopes, profile);
+  if (user.role === 'recruiter') {
+    const companies = await Company.find({ recruiters: user._id }).select('_id');
+    const companyIds = companies.map(({ _id }) => _id);
+    if (!companyIds.length) return false;
+    const jobs = await Job.find({ companyId: { $in: companyIds } }).select('_id');
+    return jobs.length > 0
+      && Boolean(await JobApplication.exists({ studentId: profile.userId, jobId: { $in: jobs.map(({ _id }) => _id) } }));
+  }
+  return false;
+};
+
+const scopeDenied = (res) => res.status(403).json({
+  success: false,
+  error: {
+    code: 'STUDENT_SCOPE_DENIED',
+    message: 'You are not authorized to access this student.',
+  },
+});
 
 /**
  * Get current authenticated student's profile.
@@ -341,7 +373,7 @@ export const deleteMyResume = async (req, res, next) => {
 };
 
 /**
- * List students with filtering and pagination (Coordinators, Recruiters, Admins).
+ * List students with filtering and pagination (Coordinators and Admins).
  * GET /api/v1/students
  */
 export const listStudents = async (req, res, next) => {
@@ -358,6 +390,9 @@ export const listStudents = async (req, res, next) => {
     } = req.query;
 
     const filter = {};
+    if (req.user.role === 'coordinator') {
+      Object.assign(filter, studentScopeFilter(req.user.coordinatorScopes));
+    }
 
     if (branch) filter.branch = String(branch).toUpperCase();
     if (batch) filter.batch = Number(batch);
@@ -406,20 +441,16 @@ export const getStudentById = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    // Check authorization: students can only access their own profile
-    if (req.user.role === 'student') {
-      const isSelfUserId = req.user._id.toString() === id;
-      if (!isSelfUserId) {
-        const ownProfile = await StudentProfile.findOne({ userId: req.user._id });
-        if (!ownProfile || ownProfile._id.toString() !== id) {
-          return res.status(403).json({
-            success: false,
-            error: {
-              code: 'FORBIDDEN',
-              message: 'Access denied: Students can only view their own profile.',
-            },
-          });
-        }
+    if (req.user.role === 'student' && id !== String(req.user._id)) {
+      const ownProfile = await StudentProfile.findOne({ userId: req.user._id });
+      if (!ownProfile || String(ownProfile._id) !== id) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'FORBIDDEN',
+            message: 'Access denied: Students can only view their own profile.',
+          },
+        });
       }
     }
 
@@ -440,6 +471,8 @@ export const getStudentById = async (req, res, next) => {
         },
       });
     }
+
+    if (!(await hasStudentAccess(profile, req.user))) return scopeDenied(res);
 
     return res.status(200).json({
       success: true,
@@ -493,8 +526,7 @@ export const downloadStudentResumeById = async (req, res, next) => {
       });
     }
 
-    // Check authorization: students can only download their own resume
-    if (req.user.role === 'student' && resume.studentId.toString() !== req.user._id.toString()) {
+    if (req.user.role === 'student' && String(resume.studentId) !== String(req.user._id)) {
       return res.status(403).json({
         success: false,
         error: {
@@ -503,6 +535,8 @@ export const downloadStudentResumeById = async (req, res, next) => {
         },
       });
     }
+    const studentProfile = await StudentProfile.findOne({ userId: resume.studentId });
+    if (!studentProfile || !(await hasStudentAccess(studentProfile, req.user))) return scopeDenied(res);
 
     if (!resume.fileUrl) {
       return res.status(404).json({
@@ -556,6 +590,10 @@ export const verifyStudentProfile = async (req, res, next) => {
       });
     }
 
+    if (req.user.role === 'coordinator' && !(await hasStudentAccess(profile, req.user))) {
+      return scopeDenied(res);
+    }
+
     profile.verified = validation.status;
     profile.verifiedBy = req.user._id;
     profile.verifiedAt = new Date();
@@ -577,6 +615,97 @@ export const verifyStudentProfile = async (req, res, next) => {
   }
 };
 
+export const assignStudentInstitution = async (req, res, next) => {
+  const parsed = studentInstitutionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_INSTITUTION', message: 'A valid institution is required.' },
+    });
+  }
+  try {
+    const query = mongoose.Types.ObjectId.isValid(req.params.id)
+      ? { $or: [{ userId: req.params.id }, { _id: req.params.id }] }
+      : { enrollmentNumber: String(req.params.id).toUpperCase() };
+    const profile = await StudentProfile.findOneAndUpdate(
+      query,
+      { $set: { institution: parsed.data.institution } },
+      { new: true, runValidators: true }
+    );
+    if (!profile) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'PROFILE_NOT_FOUND', message: 'Student profile not found.' },
+      });
+    }
+    return res.status(200).json({ success: true, data: { profile } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const updatePlacementStatus = async (req, res, next) => {
+  const parsed = studentPlacementStatusSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_PLACEMENT_STATUS', message: 'A valid placement status is required.' },
+    });
+  }
+  try {
+    const query = mongoose.Types.ObjectId.isValid(req.params.id)
+      ? { $or: [{ userId: req.params.id }, { _id: req.params.id }] }
+      : { enrollmentNumber: String(req.params.id).toUpperCase() };
+    const profile = await StudentProfile.findOne(query);
+    if (!profile) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'PROFILE_NOT_FOUND', message: 'Student profile not found.' },
+      });
+    }
+    if (req.user.role === 'coordinator' && !(await hasStudentAccess(profile, req.user))) {
+      return scopeDenied(res);
+    }
+    let driveId = null;
+    let jobId = null;
+    if (parsed.data.placementStatus === 'placed') {
+      const drive = await jobApplicationService.assertDriveAccess(parsed.data.driveId, req.user);
+      if (!scopeMatchesStudent([{
+        institution: drive.institution,
+        branches: drive.branches || [],
+        batches: drive.batches || [],
+      }], profile)) {
+        return scopeDenied(res);
+      }
+      const job = await Job.findOne({ _id: parsed.data.jobId, driveId: drive._id }).select('_id');
+      if (!job) throw ApiError.notFound('Job not found in the selected placement drive.', 'JOB_NOT_FOUND');
+      if (!(await JobApplication.exists({
+        jobId: job._id,
+        studentId: profile.userId,
+        status: 'selected',
+      }))) {
+        throw ApiError.conflict('A selected application is required to record this placement outcome.', 'SELECTED_APPLICATION_REQUIRED');
+      }
+      driveId = drive._id;
+      jobId = job._id;
+    }
+    profile.placementStatus = parsed.data.placementStatus;
+    profile.placementDriveId = driveId;
+    profile.placementJobId = jobId;
+    profile.placementHistory.push({
+      status: parsed.data.placementStatus,
+      driveId,
+      jobId,
+      changedBy: req.user._id,
+      changedAt: new Date(),
+    });
+    await profile.save();
+    return res.status(200).json({ success: true, data: { profile } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export default {
   getMyProfile,
   upsertMyProfile,
@@ -588,4 +717,6 @@ export default {
   getStudentById,
   downloadStudentResumeById,
   verifyStudentProfile,
+  assignStudentInstitution,
+  updatePlacementStatus,
 };

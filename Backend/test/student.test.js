@@ -83,6 +83,7 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
     email: 'placement@campus.edu',
     role: 'coordinator',
     isActive: true,
+    coordinatorScopes: [{ institution: 'IIT Delhi', branches: [], batches: [] }],
   };
 
   describe('1. Student Profile Validator Tests', () => {
@@ -151,6 +152,7 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
       assert.strictEqual(result.sanitized.batch, 2026);
       assert.strictEqual(result.sanitized.cgpa, 8.95);
       assert.strictEqual(result.sanitized.targetRole, 'Full Stack Engineer');
+      assert.strictEqual(result.sanitized.placementStatus, undefined);
       assert.strictEqual(result.sanitized.skills.length, 2);
       assert.strictEqual(result.sanitized.education.length, 1);
       assert.strictEqual(result.sanitized.projects.length, 1);
@@ -889,6 +891,7 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
 
     test('downloadStudentResumeById allows coordinator to download student resume via ImageKit redirect', async () => {
       const originalResumeFindOne = Resume.findOne;
+      const originalProfileFindOne = StudentProfile.findOne;
       Resume.findOne = async () => ({
         _id: new mongoose.Types.ObjectId(),
         studentId: otherStudentUser._id,
@@ -897,6 +900,12 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
         fileSize: 2048,
         mimeType: 'application/pdf',
         isActive: true,
+      });
+      StudentProfile.findOne = async () => ({
+        userId: otherStudentUser._id,
+        institution: 'IIT Delhi',
+        branch: 'CSE',
+        batch: 2026,
       });
 
       const req = {
@@ -908,6 +917,7 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
       await downloadStudentResumeById(req, res, () => {});
 
       Resume.findOne = originalResumeFindOne;
+      StudentProfile.findOne = originalProfileFindOne;
 
       assert.strictEqual(res.statusCode, 302);
       assert.strictEqual(res.redirectUrl, 'https://ik.imagekit.io/careersync/resumes/Bob_Resume.pdf');
@@ -919,6 +929,9 @@ describe('CareerSync AI Student Profile & ImageKit Resume Management Tests', () 
       const mockProfile = {
         _id: 'prof-verify-123',
         userId: studentUser._id,
+        institution: 'IIT Delhi',
+        branch: 'CSE',
+        batch: 2026,
         verified: 'pending',
         verifiedBy: null,
         verifiedAt: null,

@@ -13,6 +13,7 @@ export { Company } from './company.model.js';
 export { Job } from './job.model.js';
 export { JobApplication } from './jobApplication.model.js';
 export { Notification } from './notification.model.js';
+export { PlacementDrive } from './placementDrive.model.js';
 
 import { User } from './user.model.js';
 import { StudentProfile } from './studentProfile.model.js';
@@ -29,6 +30,7 @@ import { Company } from './company.model.js';
 import { Job } from './job.model.js';
 import { JobApplication } from './jobApplication.model.js';
 import { Notification } from './notification.model.js';
+import { PlacementDrive } from './placementDrive.model.js';
 
 export default {
   User,
@@ -46,5 +48,6 @@ export default {
   Job,
   JobApplication,
   Notification,
+  PlacementDrive,
 };
 

@@ -57,6 +57,12 @@ const jobSchema = new Schema(
       required: [true, 'Posting recruiter reference is required'],
       index: true,
     },
+    driveId: {
+      type: Schema.Types.ObjectId,
+      ref: 'PlacementDrive',
+      default: null,
+      index: true,
+    },
     description: {
       type: String,
       required: [true, 'Job description is required'],
@@ -135,6 +141,7 @@ const jobSchema = new Schema(
 // Compound indexes for active jobs search and company listings
 jobSchema.index({ status: 1, deadline: 1 });
 jobSchema.index({ companyId: 1, status: 1 });
+jobSchema.index({ driveId: 1, status: 1 });
 jobSchema.index({ requiredSkills: 1, status: 1 });
 jobSchema.index({ location: 1, jobType: 1, status: 1 });
 

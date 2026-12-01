@@ -228,6 +228,73 @@ describe('Job application service', () => {
     );
   });
 
+  test('limits coordinator job access to assigned placement-drive scope', async () => {
+    const driveId = '888888888888888888888888';
+    const drive = {
+      _id: driveId,
+      institution: 'Example University',
+      branches: ['CSE'],
+      batches: [2026],
+    };
+    const service = new JobApplicationService({
+      PlacementDrive: { findById: () => query(drive) },
+    });
+    const job = { driveId };
+    const inScopeCoordinator = {
+      _id: recruiterId,
+      role: 'coordinator',
+      coordinatorScopes: [{ institution: 'Example University', branches: ['CSE'], batches: [2026] }],
+    };
+    const outOfScopeCoordinator = {
+      ...inScopeCoordinator,
+      coordinatorScopes: [{ institution: 'Other University', branches: [], batches: [] }],
+    };
+
+    await service.assertJobAccess(job, inScopeCoordinator);
+    await assert.rejects(
+      service.assertJobAccess(job, outOfScopeCoordinator),
+      { code: 'COORDINATOR_SCOPE_DENIED', statusCode: 403 }
+    );
+    await assert.rejects(
+      service.assertJobAccess({ companyId }, { _id: recruiterId, role: 'coordinator', coordinatorScopes: [] }),
+      { code: 'COORDINATOR_SCOPE_DENIED', statusCode: 403 }
+    );
+  });
+
+  test('filters coordinator applicants to students in assigned institution, branch, and batch scope', async () => {
+    const driveId = '888888888888888888888888';
+    const drive = {
+      _id: driveId,
+      institution: 'Example University',
+      branches: ['CSE'],
+      batches: [2026],
+    };
+    const profile = { userId: studentId, branch: 'CSE', batch: 2026 };
+    let applicationFilter;
+    const service = new JobApplicationService({
+      Job: { findById: () => query(makeJob({ driveId })) },
+      PlacementDrive: { findById: () => query(drive) },
+      StudentProfile: {
+        find: () => query([profile]),
+      },
+      JobApplication: {
+        find(filter) {
+          applicationFilter = filter;
+          return query([{ studentId: { _id: studentId, name: 'Student' } }]);
+        },
+        async countDocuments() { return 1; },
+      },
+    });
+
+    await service.listApplicants(jobId, {
+      _id: recruiterId,
+      role: 'coordinator',
+      coordinatorScopes: [{ institution: 'Example University', branches: ['CSE'], batches: [2026] }],
+    }, { page: 1, limit: 10 });
+
+    assert.deepEqual(applicationFilter.studentId.$in, [studentId]);
+  });
+
   test('releases the atomic application reservation when the unique index rejects a concurrent duplicate', async () => {
     const duplicateError = Object.assign(new Error('duplicate key'), { code: 11000 });
     const harness = createApplyHarness({ createError: duplicateError });
@@ -432,6 +499,19 @@ describe('Job validators', () => {
     const result = validateUpdateJob({ eligibilityCriteria: { minCgpa: 8 } });
     assert.equal(result.success, true);
     assert.deepEqual(result.data.eligibilityCriteria, { minCgpa: 8 });
+  });
+
+  test('allows coordinator job drafts to reference a drive instead of a client-supplied company', () => {
+    const result = validateCreateJob({
+      driveId: '888888888888888888888888',
+      title: 'Backend Engineer',
+      description: 'Build and maintain reliable backend services for students.',
+      jobType: 'full_time',
+      location: 'Remote',
+      requiredSkills: ['Node.js'],
+      deadline: '2026-02-01T00:00:00.000Z',
+    });
+    assert.equal(result.success, true);
   });
 });
 

@@ -7,6 +7,8 @@ import challengeRouter from './challenge.routes.js';
 import interviewRouter from './interview.routes.js';
 import jobRouter from './job.routes.js';
 import jobApplicationRouter from './jobApplication.routes.js';
+import recruitmentRouter from './recruitment.routes.js';
+import placementDriveRouter from './placementDrive.routes.js';
 
 const apiRouter = Router();
 
@@ -27,6 +29,8 @@ apiRouter.get('/', (req, res) => {
         interviews: '/interviews',
         jobs: '/jobs',
         applications: '/applications',
+        recruitment: '/recruiters/me',
+        placementDrives: '/placement-drives',
       },
     },
   });
@@ -40,5 +44,7 @@ apiRouter.use('/challenges', challengeRouter);
 apiRouter.use('/interviews', interviewRouter);
 apiRouter.use('/jobs', jobRouter);
 apiRouter.use('/applications', jobApplicationRouter);
+apiRouter.use('/', recruitmentRouter);
+apiRouter.use('/placement-drives', placementDriveRouter);
 
 export default apiRouter;

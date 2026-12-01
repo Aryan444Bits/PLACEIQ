@@ -5,9 +5,11 @@ import { JobApplication } from '../models/jobApplication.model.js';
 import { Resume } from '../models/resume.model.js';
 import { StudentProfile } from '../models/studentProfile.model.js';
 import { User } from '../models/user.model.js';
+import { PlacementDrive } from '../models/placementDrive.model.js';
+import { driveMatchesScope, studentScopeFilter } from '../utils/placementScope.js';
 import ApiError from '../utils/apiError.js';
 
-const managerRoles = new Set(['coordinator', 'admin']);
+const managerRoles = new Set(['admin']);
 const applicationTransitions = {
   applied: new Set(['under_review', 'shortlisted', 'rejected', 'selected']),
   under_review: new Set(['shortlisted', 'rejected', 'selected']),
@@ -58,6 +60,7 @@ export class JobApplicationService {
     this.resumeModel = models.Resume || Resume;
     this.studentProfileModel = models.StudentProfile || StudentProfile;
     this.userModel = models.User || User;
+    this.driveModel = models.PlacementDrive || PlacementDrive;
     this.now = models.now || (() => new Date());
   }
 
@@ -73,9 +76,43 @@ export class JobApplicationService {
   }
 
   async assertJobAccess(job, user) {
-    if (!managerRoles.has(user.role)) {
+    if (user.role === 'recruiter') {
       await this.assertCompanyAccess(job.companyId, user);
+      return;
     }
+    if (user.role === 'coordinator') {
+      if (!job.driveId) {
+        throw ApiError.forbidden('This job is not assigned to a placement drive in your scope.', 'COORDINATOR_SCOPE_DENIED');
+      }
+      await this.assertDriveAccess(job.driveId, user);
+      return;
+    }
+    if (!managerRoles.has(user.role)) {
+      throw ApiError.forbidden('You are not authorized to manage this job.', 'JOB_ACCESS_DENIED');
+    }
+  }
+
+  async assertDriveAccess(driveId, user) {
+    assertObjectId(driveId, 'placement drive');
+    const drive = await this.driveModel.findById(driveId);
+    if (!drive) throw ApiError.notFound('Placement drive not found.', 'PLACEMENT_DRIVE_NOT_FOUND');
+    if (user.role !== 'admin' && !driveMatchesScope(user.coordinatorScopes, drive)) {
+      throw ApiError.forbidden('This placement drive is outside your assigned scope.', 'COORDINATOR_SCOPE_DENIED');
+    }
+    return drive;
+  }
+
+  async listCoordinatorDriveIds(user) {
+    const scopes = user.coordinatorScopes || [];
+    if (!scopes.length) return [];
+    const institutions = [...new Set(scopes.map(({ institution }) => String(institution || '').trim()).filter(Boolean))];
+    if (!institutions.length) return [];
+    const drives = await this.driveModel.find({
+      institution: { $in: institutions.map((institution) => new RegExp(`^${institution.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')) },
+    }).select('_id institution branches batches');
+    return drives
+      .filter((drive) => driveMatchesScope(scopes, drive))
+      .map((drive) => drive._id);
   }
 
   async getVerifiedStudentProfile(studentId) {
@@ -89,9 +126,26 @@ export class JobApplicationService {
     if (deadline <= this.now()) {
       throw ApiError.badRequest('Application deadline must be in the future.', 'INVALID_DEADLINE');
     }
-    await this.assertCompanyAccess(input.companyId, user);
+    let companyId = input.companyId;
+    let driveId = null;
+    let eligibilityCriteria = input.eligibilityCriteria;
+    if (user.role === 'recruiter') {
+      if (!companyId) throw ApiError.badRequest('A company is required to create a job.', 'COMPANY_REQUIRED');
+      await this.assertCompanyAccess(companyId, user);
+    } else if (user.role === 'coordinator') {
+      if (!input.driveId) throw ApiError.badRequest('A placement drive is required to create a coordinator-managed job.', 'PLACEMENT_DRIVE_REQUIRED');
+      const drive = await this.assertDriveAccess(input.driveId, user);
+      driveId = drive._id;
+      companyId = drive.companyId;
+      eligibilityCriteria = drive.eligibilityCriteria;
+    } else if (!managerRoles.has(user.role)) {
+      throw ApiError.forbidden('You are not authorized to create jobs.', 'JOB_ACCESS_DENIED');
+    }
     return this.jobModel.create({
       ...input,
+      companyId,
+      driveId,
+      eligibilityCriteria,
       deadline,
       recruiterId: user._id,
       status: 'draft',
@@ -205,6 +259,9 @@ export class JobApplicationService {
       const companies = await this.companyModel.find({ recruiters: user._id }).select('_id');
       companyIds = companies.map((company) => company._id);
       clauses.push({ companyId: { $in: companyIds } });
+    } else if (user.role === 'coordinator') {
+      const driveIds = await this.listCoordinatorDriveIds(user);
+      clauses.push({ driveId: { $in: driveIds } });
     }
     if (filters.companyId) {
       clauses.push({ companyId: filters.companyId });
@@ -470,6 +527,12 @@ export class JobApplicationService {
     if (!job) throw ApiError.notFound('Job not found.', 'JOB_NOT_FOUND');
     await this.assertJobAccess(job, user);
     const filter = { jobId, companyId: job.companyId };
+    if (user.role === 'coordinator') {
+      const scopedProfiles = await this.studentProfileModel.find(studentScopeFilter(user.coordinatorScopes))
+        .select('userId')
+        .lean();
+      filter.studentId = { $in: scopedProfiles.map(({ userId }) => userId) };
+    }
     if (filters.status) filter.status = filters.status;
     const skip = (filters.page - 1) * filters.limit;
     const [applications, total] = await Promise.all([

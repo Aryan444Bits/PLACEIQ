@@ -10,6 +10,8 @@ import {
   getStudentById,
   downloadStudentResumeById,
   verifyStudentProfile,
+  assignStudentInstitution,
+  updatePlacementStatus,
 } from '../controllers/student.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { handleResumeUpload } from '../middleware/upload.middleware.js';
@@ -39,7 +41,7 @@ studentRouter.use('/me/project-reviews', projectReviewRouter);
 // ==========================================
 
 // List students (with filtering and pagination)
-studentRouter.get('/', authenticate, authorize('coordinator', 'recruiter', 'admin'), listStudents);
+studentRouter.get('/', authenticate, authorize('coordinator', 'admin'), listStudents);
 
 // View specific student profile (Self or Authorized roles)
 studentRouter.get('/:id', authenticate, getStudentById);
@@ -49,5 +51,7 @@ studentRouter.get('/:id/resume/download', authenticate, downloadStudentResumeByI
 
 // Verify student profile (Coordinator, Admin only)
 studentRouter.patch('/:id/verify', authenticate, authorize('coordinator', 'admin'), verifyStudentProfile);
+studentRouter.patch('/:id/placement-status', authenticate, authorize('coordinator', 'admin'), updatePlacementStatus);
+studentRouter.put('/:id/institution', authenticate, authorize('admin'), assignStudentInstitution);
 
 export default studentRouter;

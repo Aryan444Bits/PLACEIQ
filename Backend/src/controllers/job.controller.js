@@ -7,6 +7,11 @@ import {
   validateListApplications,
 } from '../validators/job.validator.js';
 import { jobApplicationService } from '../services/jobApplication.service.js';
+import candidateMatchingService from '../services/candidateMatching.service.js';
+import {
+  validateRecommendationQuery,
+  validateRecommendationStatus,
+} from '../validators/candidateRecommendation.validator.js';
 
 const validationError = (res, error, code, message) => res.status(400).json({
   success: false,
@@ -126,6 +131,59 @@ export const listApplicants = async (req, res, next) => {
   try {
     const result = await jobApplicationService.listApplicants(req.params.id, req.user, parsed.data);
     return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const matchJobCandidates = async (req, res, next) => {
+  try {
+    const job = await candidateMatchingService.enqueue(req.params.id, req.user);
+    return res.status(202).json({
+      success: true,
+      data: {
+        jobId: job._id,
+        recommendationStatus: job.recommendationStatus,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const listJobRecommendations = async (req, res, next) => {
+  const parsed = validateRecommendationQuery(req.query);
+  if (!parsed.success) {
+    return validationError(res, parsed.error, 'INVALID_RECOMMENDATION_QUERY', 'Recommendation filters are invalid.');
+  }
+  try {
+    const job = await candidateMatchingService.findAuthorizedJob(req.params.id, req.user);
+    const result = await candidateMatchingService.getRecommendationPage(job, parsed.data);
+    return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getJobRecommendation = async (req, res, next) => {
+  try {
+    const job = await candidateMatchingService.findAuthorizedJob(req.params.id, req.user);
+    const recommendation = await candidateMatchingService.getRecommendation(job, req.params.studentId);
+    return res.status(200).json({ success: true, data: { recommendation } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const updateJobRecommendationStatus = async (req, res, next) => {
+  const parsed = validateRecommendationStatus(req.body);
+  if (!parsed.success) {
+    return validationError(res, parsed.error, 'INVALID_RECOMMENDATION_STATUS', 'Recommendation status is invalid.');
+  }
+  try {
+    const job = await candidateMatchingService.findAuthorizedJob(req.params.id, req.user);
+    const recommendation = await candidateMatchingService.updateShortlist(job, req.params.studentId, parsed.data.status);
+    return res.status(200).json({ success: true, data: { recommendation } });
   } catch (error) {
     return next(error);
   }

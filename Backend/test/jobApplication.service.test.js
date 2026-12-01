@@ -361,6 +361,12 @@ describe('Job application service', () => {
     let hasApplicationHistory = false;
     const service = new JobApplicationService({
       now: () => fixedNow,
+      candidateMatchingService: {
+        async refreshJob(value) {
+          value.recommendationStatus = 'queued';
+          return value;
+        },
+      },
       Company: { findById: () => query(company) },
       JobApplication: { exists: async () => hasApplicationHistory },
       Job: {
@@ -418,6 +424,7 @@ describe('Job application service', () => {
 
     await service.publishJob(jobId, recruiter);
     assert.equal(job.status, 'published');
+    assert.equal(job.recommendationStatus, 'queued');
     await service.closeJob(jobId, recruiter);
     assert.equal(job.status, 'closed');
 

@@ -39,6 +39,56 @@ the API, and resource access is checked against the authenticated account:
   coordinator's drive scope and an existing selected application, then records
   the outcome history against that drive.
 
+## Job candidate recommendations
+
+Publishing a job automatically queues candidate matching in a backend worker.
+The worker analyzes the job requirements with the configured OpenRouter integration,
+then compares eligible, verified students' profile and active-resume evidence. It
+does not send student names, email addresses, or resume links to OpenRouter. Recruiter
+access is restricted to jobs for companies that list the authenticated recruiter.
+Students, coordinators, and administrators cannot use these recommendation routes.
+
+- `POST /api/v1/jobs/:jobId/match-candidates` safely queues or retries matching
+  (`202`). Repeated requests while queued or processing do not create duplicate runs.
+- `GET /api/v1/jobs/:jobId/recommendations` returns paginated rankings, status counts,
+  and supports `page`, `limit`, `eligibilityStatus`, `shortlistStatus`, and `search`.
+- `GET /api/v1/jobs/:jobId/recommendations/:studentId` returns one authorized
+  recommendation, current permitted profile details, and active-resume access.
+- `PATCH /api/v1/jobs/:jobId/recommendations/:studentId/shortlist` accepts
+  `{ "status": "shortlisted" | "rejected" | "pending" }`. Only eligible candidates
+  can be shortlisted or rejected.
+
+Recommendation records are keyed by job and student; profile and resume data are
+loaded from their existing collections. Eligibility is checked deterministically
+before ranking. Candidates failing stated branch, graduation year, CGPA, degree, certification,
+experience, backlog, or mandatory skill requirements are marked `ineligible`;
+missing required information or performance data is marked `incomplete`. Neither
+group receives a final ranking score.
+
+The existing models do not store a single combined student performance score.
+Instead, the backend reuses completed mock-interview `overallScore`, completed
+project-review `scores.overall`, and coding submission `pointsAwarded` values.
+Coding uses each student's best score per challenge; each available domain is
+averaged, and the available domain averages are equally weighted into a 0-100
+performance score. The result includes its domain coverage so partial history is
+visible. JD compatibility combines required skills (45%), preferred skills (10%),
+project relevance (20%), experience relevance (15%), and required qualifications
+(10%). Components without job requirements (preferred skills/qualifications) are
+omitted and the remaining weights are normalized. Required skills and eligibility
+remain hard filters. Semantic skill/project/experience evidence is validated from
+OpenRouter; numeric scoring remains deterministic. The final score is
+`JD compatibility * 0.60 + performance * 0.40`. Results are sorted by final score.
+
+Matching runs only on publish, explicit retry, or when job requirements, student
+profile/resume data, or stored performance scores change; opening the recommendations
+dashboard does not rerun AI. Job generations and worker leases prevent duplicate and
+stale runs. Configure `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`,
+`OPENROUTER_TIMEOUT_MS`, `OPENROUTER_MAX_RETRIES`, and
+`OPENROUTER_CONTEXT_MAX_CHARS` using the existing backend OpenRouter settings.
+Final score weights default to 60/40 and can be adjusted with
+`CANDIDATE_JD_WEIGHT` and `CANDIDATE_PERFORMANCE_WEIGHT`; they are normalized
+to sum to 100.
+
 ## Career preparation roadmaps
 
 All roadmap endpoints require the authenticated student's bearer token and are

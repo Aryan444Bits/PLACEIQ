@@ -232,6 +232,8 @@ const requestJson = async (messages, onQuestionDelta) => {
   return requestWithRetries(messages, { stream: false, onQuestionDelta: null });
 };
 
+export const requestOpenRouterJson = (messages) => requestJson(messages, null);
+
 const boundedText = (value, limit) => (typeof value === 'string' ? value.trim().slice(0, limit) : '');
 
 const compactHistory = (history) => history.slice(-8).map(({ questionText, userAnswer }) => ({

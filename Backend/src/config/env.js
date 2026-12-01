@@ -29,6 +29,8 @@ export const env = {
   OPENROUTER_MAX_RETRIES: boundedInteger(process.env.OPENROUTER_MAX_RETRIES, 2, 0, 5),
   OPENROUTER_CONTEXT_MAX_CHARS: boundedInteger(process.env.OPENROUTER_CONTEXT_MAX_CHARS, 24000, 4000, 50000),
   OPENROUTER_STREAMING: process.env.OPENROUTER_STREAMING !== 'false',
+  CANDIDATE_JD_WEIGHT: boundedInteger(process.env.CANDIDATE_JD_WEIGHT, 60, 0, 100),
+  CANDIDATE_PERFORMANCE_WEIGHT: boundedInteger(process.env.CANDIDATE_PERFORMANCE_WEIGHT, 40, 0, 100),
   GITHUB_TOKEN: process.env.GITHUB_TOKEN,
   GITHUB_API_TIMEOUT_MS: boundedInteger(process.env.GITHUB_API_TIMEOUT_MS, 10000, 1000, 60000),
   JUDGE0_BASE_URL: process.env.JUDGE0_BASE_URL || 'https://ce.judge0.com',

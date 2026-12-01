@@ -8,6 +8,7 @@ import { User } from '../models/user.model.js';
 import { PlacementDrive } from '../models/placementDrive.model.js';
 import { driveMatchesScope, studentScopeFilter } from '../utils/placementScope.js';
 import ApiError from '../utils/apiError.js';
+import candidateMatchingService from './candidateMatching.service.js';
 
 const managerRoles = new Set(['admin']);
 const applicationTransitions = {
@@ -61,6 +62,7 @@ export class JobApplicationService {
     this.studentProfileModel = models.StudentProfile || StudentProfile;
     this.userModel = models.User || User;
     this.driveModel = models.PlacementDrive || PlacementDrive;
+    this.candidateMatching = models.candidateMatchingService || candidateMatchingService;
     this.now = models.now || (() => new Date());
   }
 
@@ -180,6 +182,11 @@ export class JobApplicationService {
     }
     Object.assign(job, updates);
     await job.save();
+    if (job.status === 'published'
+      && ['title', 'description', 'requiredSkills', 'optionalSkills', 'eligibilityCriteria']
+        .some((field) => Object.prototype.hasOwnProperty.call(input, field))) {
+      await this.candidateMatching.refreshJob(job);
+    }
     return job;
   }
 
@@ -201,7 +208,11 @@ export class JobApplicationService {
       { $set: { status: 'published' } },
       { new: true, runValidators: true }
     );
-    if (published) return published;
+    if (published) {
+      await this.candidateMatching.refreshJob(published);
+      published.recommendationStatus = 'queued';
+      return published;
+    }
     throw new ApiError(409, 'Job status changed before it could be published.', 'JOB_STATE_CHANGED');
   }
 

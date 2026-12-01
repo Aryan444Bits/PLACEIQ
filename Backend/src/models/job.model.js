@@ -124,6 +124,40 @@ const jobSchema = new Schema(
       default: 0,
       min: 0,
     },
+    recommendationStatus: {
+      type: String,
+      enum: ['not_started', 'queued', 'processing', 'completed', 'failed'],
+      default: 'not_started',
+      index: true,
+    },
+    recommendationFingerprint: {
+      type: String,
+      default: null,
+    },
+    recommendationGeneration: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    recommendationWorkerId: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    recommendationError: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    recommendationLeaseUntil: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+    recommendationsUpdatedAt: {
+      type: Date,
+      default: null,
+    },
     closedAt: {
       type: Date,
       default: null,
@@ -144,6 +178,7 @@ jobSchema.index({ companyId: 1, status: 1 });
 jobSchema.index({ driveId: 1, status: 1 });
 jobSchema.index({ requiredSkills: 1, status: 1 });
 jobSchema.index({ location: 1, jobType: 1, status: 1 });
+jobSchema.index({ status: 1, recommendationStatus: 1, recommendationLeaseUntil: 1 });
 
 export const Job = model('Job', jobSchema);
 export default Job;

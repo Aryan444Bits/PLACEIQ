@@ -6,6 +6,7 @@ import CodingChallengeAttempt from '../../models/codingChallengeAttempt.model.js
 import CodingSubmission from '../../models/codingSubmission.model.js';
 import env from '../../config/env.js';
 import codeExecutionService from './codeExecution.service.js';
+import candidateMatchingService from '../candidateMatching.service.js';
 
 const WORKER_LEASE_MS = 5 * 60 * 1000;
 const RECOVERY_INTERVAL_MS = 30 * 1000;
@@ -100,6 +101,7 @@ export class CodeSubmissionService {
     challengeModel = CodingChallenge,
     attemptModel = CodingChallengeAttempt,
     workerId = randomUUID(),
+    invalidateRecommendations = () => candidateMatchingService.invalidateAllPublishedJobs(),
   } = {}) {
     this.executionService = executionService;
     this.config = config;
@@ -107,6 +109,7 @@ export class CodeSubmissionService {
     this.challengeModel = challengeModel;
     this.attemptModel = attemptModel;
     this.workerId = workerId;
+    this.invalidateRecommendations = invalidateRecommendations;
     this.activeWorkers = 0;
     this.pumping = false;
     this.recoveryTimer = null;
@@ -377,7 +380,7 @@ export class CodeSubmissionService {
       const compileOutput = executions.find(({ status }) => status === 'compilation_error')
         ?.result?.compileOutput || null;
 
-      await this.submissionModel.updateOne({
+      const saved = await this.submissionModel.updateOne({
         _id: submission._id,
         status: 'evaluating',
         workerId: this.workerId,
@@ -397,6 +400,11 @@ export class CodeSubmissionService {
           workerLeaseUntil: null,
         },
       }, { runValidators: true });
+      if (saved.matchedCount) {
+        await Promise.resolve(this.invalidateRecommendations()).catch((error) => {
+          console.error('Candidate recommendation invalidation failed:', error.code || error.message);
+        });
+      }
     } catch (error) {
       if (error.code === 'EXECUTION_QUEUE_FULL') {
         await this.submissionModel.updateOne({

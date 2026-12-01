@@ -17,6 +17,10 @@ import {
 import { scopeMatchesStudent, studentScopeFilter } from '../utils/placementScope.js';
 import { jobApplicationService } from '../services/jobApplication.service.js';
 import ApiError from '../utils/apiError.js';
+import candidateMatchingService from '../services/candidateMatching.service.js';
+
+const invalidateCandidateRecommendations = () => candidateMatchingService.invalidateAllPublishedJobs()
+  .catch((error) => console.error('Candidate recommendation invalidation failed:', error.code || error.message));
 
 const hasStudentAccess = async (profile, user) => {
   if (user.role === 'admin') return true;
@@ -115,6 +119,7 @@ export const upsertMyProfile = async (req, res, next) => {
       .populate('userId', 'name email role avatarUrl isEmailVerified')
       .populate('currentResumeId', 'fileName fileUrl fileSize mimeType checksum uploadDate isActive');
 
+    await invalidateCandidateRecommendations();
     return res.status(200).json({
       success: true,
       message: 'Student profile updated successfully',
@@ -205,6 +210,7 @@ export const uploadResume = async (req, res, next) => {
       }
     }
 
+    await invalidateCandidateRecommendations();
     return res.status(201).json({
       success: true,
       message: previousResume
@@ -343,6 +349,7 @@ export const deleteMyResume = async (req, res, next) => {
         { userId: req.user._id, currentResumeId: resume._id },
         { $set: { currentResumeId: null } }
       );
+      await invalidateCandidateRecommendations();
       return res.status(200).json({
         success: true,
         message: 'Resume removed from your active profile and retained for submitted applications.',
@@ -363,6 +370,7 @@ export const deleteMyResume = async (req, res, next) => {
       { $set: { currentResumeId: null } }
     );
 
+    await invalidateCandidateRecommendations();
     return res.status(200).json({
       success: true,
       message: 'Resume deleted successfully',
@@ -598,6 +606,7 @@ export const verifyStudentProfile = async (req, res, next) => {
     profile.verifiedBy = req.user._id;
     profile.verifiedAt = new Date();
     await profile.save();
+    await invalidateCandidateRecommendations();
 
     return res.status(200).json({
       success: true,

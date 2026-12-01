@@ -5,6 +5,7 @@ import connectDB from './src/config/db.js';
 import { publishDueChallenges, startChallengeScheduler } from './src/services/challengeScheduler.service.js';
 import codeSubmissionService from './src/services/codeExecution/codeSubmission.service.js';
 import mockInterviewService from './src/services/mockInterview.service.js';
+import candidateMatchingService from './src/services/candidateMatching.service.js';
 import { attachInterviewSockets } from './src/socket/interviewSocket.js';
 
 const PORT = env.PORT || 5000;
@@ -17,6 +18,7 @@ connectDB().then(async (connection) => {
   if (!connection) return;
   await mockInterviewService.recoverPending()
     .catch((error) => console.error('Interview recovery failed:', error));
+  candidateMatchingService.startWorker();
   publishDueChallenges()
     .catch((error) => console.error('Initial challenge schedule update failed:', error))
     .finally(() => {
@@ -40,6 +42,7 @@ server.on('error', (err) => {
 
 const handleShutdown = (signal) => {
   console.log(`Received ${signal}. Shutting down server...`);
+  candidateMatchingService.stopWorker();
   io.close(() => {
     console.log('Server shut down successfully.');
     process.exit(0);

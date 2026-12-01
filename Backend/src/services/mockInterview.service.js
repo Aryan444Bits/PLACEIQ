@@ -5,6 +5,7 @@ import { MockInterview } from '../models/mockInterview.model.js';
 import { Resume } from '../models/resume.model.js';
 import { StudentProfile } from '../models/studentProfile.model.js';
 import interviewAiService from './interviewAi.service.js';
+import candidateMatchingService from './candidateMatching.service.js';
 
 const terminalStates = new Set(['completed', 'expired', 'failed']);
 const expirableStates = ['created', 'waiting', 'active', 'processing'];
@@ -145,12 +146,14 @@ class MockInterviewService {
     ResumeModel = Resume,
     ProfileModel = StudentProfile,
     ai = interviewAiService,
+    invalidateRecommendations = () => candidateMatchingService.invalidateAllPublishedJobs(),
   } = {}) {
     this.Interview = Interview;
     this.Message = Message;
     this.ResumeModel = ResumeModel;
     this.ProfileModel = ProfileModel;
     this.ai = ai;
+    this.invalidateRecommendations = invalidateRecommendations;
   }
 
   async createSession({ studentId, resumeId, targetRole, category, difficulty, durationMinutes, title }) {
@@ -966,6 +969,9 @@ class MockInterviewService {
         { new: true }
       );
       if (completed) {
+        await Promise.resolve(this.invalidateRecommendations()).catch((error) => {
+          console.error('Candidate recommendation invalidation failed:', error.code || error.message);
+        });
         return {
           ...toPublicSession(completed),
           report: await this.getReport({ interviewId: completed._id, studentId: completed.studentId }),
@@ -1130,6 +1136,11 @@ class MockInterviewService {
       },
       { new: true }
     );
+    if (expired) {
+      await Promise.resolve(this.invalidateRecommendations()).catch((error) => {
+        console.error('Candidate recommendation invalidation failed:', error.code || error.message);
+      });
+    }
     return expired ? {
       ...toPublicSession(expired),
       report: await this.getReport({ interviewId: expired._id, studentId: expired.studentId }),

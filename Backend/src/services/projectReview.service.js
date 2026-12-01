@@ -3,6 +3,7 @@ import env from '../config/env.js';
 import ApiError from '../utils/apiError.js';
 import ProjectReview from '../models/projectReview.model.js';
 import githubRepositoryClient, { parseGithubRepositoryUrl } from './githubRepository.service.js';
+import candidateMatchingService from './candidateMatching.service.js';
 
 const reviewSchema = z.object({
   overview: z.string().trim().min(1).max(1200),
@@ -179,10 +180,12 @@ export class ProjectReviewService {
     reviewModel = ProjectReview,
     githubClient = githubRepositoryClient,
     aiReviewer = requestAiReview,
+    invalidateRecommendations = () => candidateMatchingService.invalidateAllPublishedJobs(),
   } = {}) {
     this.reviewModel = reviewModel;
     this.githubClient = githubClient;
     this.aiReviewer = aiReviewer;
+    this.invalidateRecommendations = invalidateRecommendations;
   }
 
   async create({ studentId, repoUrl }) {
@@ -211,6 +214,9 @@ export class ProjectReviewService {
       review.status = 'completed';
       review.errorMessage = null;
       await review.save();
+      await Promise.resolve(this.invalidateRecommendations()).catch((error) => {
+        console.error('Candidate recommendation invalidation failed:', error.code || error.message);
+      });
       return review;
     } catch (error) {
       review.status = 'failed';

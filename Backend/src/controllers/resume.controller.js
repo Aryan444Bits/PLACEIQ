@@ -7,6 +7,10 @@ import {
     relevantResumeText,
 } from '../services/resumeParser.service.js';
 import { normalizeAndValidateExtraction } from '../validators/resumeExtraction.validator.js';
+import candidateMatchingService from '../services/candidateMatching.service.js';
+
+const invalidateCandidateRecommendations = () => candidateMatchingService.invalidateAllPublishedJobs()
+    .catch((error) => console.error('Candidate recommendation invalidation failed:', error.code || error.message));
 
 const emptyExtraction = {
     personal: { fullName: null, email: null, phone: null },
@@ -121,6 +125,7 @@ export const parseResume = async (req, res, next) => {
             claimed.parsedAt = new Date();
             claimed.rawText = undefined;
             await claimed.save();
+            await invalidateCandidateRecommendations();
 
             return res.status(200).json({
                 success: true,
@@ -132,6 +137,7 @@ export const parseResume = async (req, res, next) => {
             claimed.parsingError = err.message || 'Resume parsing failed.';
             claimed.parsedAt = null;
             await claimed.save();
+            await invalidateCandidateRecommendations();
             throw err;
         }
     } catch (err) {
@@ -283,6 +289,7 @@ export const confirmParsedResume = async (req, res, next) => {
         resume.parsedData = confirmed;
         resume.confirmedAt = new Date();
         await resume.save();
+        await invalidateCandidateRecommendations();
 
         return res.status(200).json({
             success: true,

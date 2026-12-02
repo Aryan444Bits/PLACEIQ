@@ -264,19 +264,46 @@ describe('Challenge authoring and test-case protections', () => {
 
   test('scheduled publication and expiry updates use atomic status transitions', async () => {
     const calls = [];
-    const restoreUpdateMany = stubMethod(CodingChallenge, 'updateMany', async (filter, update) => {
-      calls.push({ filter, update });
-      return { modifiedCount: calls.length === 1 ? 2 : 1 };
+    const now = new Date('2026-11-27T12:00:00Z');
+    const challenges = [1, 2].map((id) => ({
+      _id: `challenge-${id}`,
+      title: `Challenge ${id}`,
+      slug: `challenge-${id}`,
+      status: 'scheduled',
+      startDate: new Date(now.getTime() - 1000),
+      endDate: new Date(now.getTime() + 60_000),
+      isActive: false,
+    }));
+    const challengeModel = {
+      find(filter) {
+        calls.push({ filter });
+        return {
+          select: async () => challenges.filter((challenge) => challenge.status === filter.status),
+        };
+      },
+      async findOneAndUpdate(filter, update) {
+        calls.push({ filter, update });
+        const challenge = challenges.find(({ _id }) => _id === filter._id);
+        if (challenge.status !== filter.status) return null;
+        Object.assign(challenge, update.$set);
+        return challenge;
+      },
+      async updateMany(filter, update) {
+        calls.push({ filter, update });
+        return { modifiedCount: 1 };
+      },
+    };
+    const announced = [];
+    const counts = await publishDueChallenges(now, {
+      challengeModel,
+      announce: async (challenge) => announced.push(challenge),
     });
-    try {
-      const counts = await publishDueChallenges(new Date('2026-11-27T12:00:00Z'));
-      assert.deepEqual(counts, { publishedCount: 2, expiredCount: 1 });
-      assert.equal(calls[0].filter.status, 'scheduled');
-      assert.deepEqual(calls[0].update.$set, { status: 'published', isActive: true });
-      assert.deepEqual(calls[1].filter.status, { $in: ['published', 'scheduled'] });
-      assert.deepEqual(calls[1].update.$set, { status: 'expired', isActive: false });
-    } finally {
-      restoreUpdateMany();
-    }
+
+    assert.deepEqual(counts, { publishedCount: 2, expiredCount: 1 });
+    assert.equal(calls[0].filter.status, 'scheduled');
+    assert.deepEqual(calls[1].update.$set, { status: 'published', isActive: true });
+    assert.deepEqual(calls.at(-1).filter.status, { $in: ['published', 'scheduled'] });
+    assert.deepEqual(calls.at(-1).update.$set, { status: 'expired', isActive: false });
+    assert.equal(announced.length, 2);
   });
 });

@@ -156,6 +156,10 @@ const mockInterviewSchema = new Schema(
       type: Date,
       default: null,
     },
+    reportNotificationSentAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -166,6 +170,7 @@ const mockInterviewSchema = new Schema(
 mockInterviewSchema.index({ studentId: 1, createdAt: -1 });
 mockInterviewSchema.index({ studentId: 1, status: 1 });
 mockInterviewSchema.index({ createdAt: 1, evaluationStatus: 1, studentId: 1 });
+mockInterviewSchema.index({ currentState: 1, evaluationStatus: 1, reportNotificationSentAt: 1 });
 mockInterviewSchema.index(
   { studentId: 1 },
   {

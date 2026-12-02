@@ -271,3 +271,33 @@ limits, prompt context bounds, and backend streaming. Token usage is logged when
 OpenRouter provides it. Pending evaluations and interrupted answer processing are
 recovered after their persisted processing lease is stale, avoiding duplicate AI
 requests when multiple backend instances are running.
+
+## Notifications and scheduled work
+
+Authenticated notification endpoints are scoped to the current account:
+
+- `GET /api/v1/notifications` returns the newest notifications, unread count, and
+  pagination. Optional query parameters are `page`, `limit` (maximum 100), and
+  `isRead=true|false`.
+- `GET /api/v1/notifications/history` returns the same paginated history;
+  `GET /api/v1/notifications/unread-count` returns `{ "unreadCount": number }`.
+- `PATCH /api/v1/notifications/:id/read` marks one owned notification as read.
+  `PATCH /api/v1/notifications/read-all` marks all of the account's unread items
+  as read.
+
+Job publication, application status changes, coding challenge publication and
+deadlines, completed interview reports, roadmap creation or regeneration, and
+placement drive announcements create persisted notifications. The backend emits
+`notification:new` to the authenticated student's private Socket.IO room after
+the notification is saved. The event is only a delivery attempt; unread state
+remains persisted until the account marks it as read. Offline clients can
+retrieve the persisted inbox, while socket emission failures are retried by the
+worker.
+
+Scheduled challenge publication follows each challenge's persisted `startDate`.
+The backend checks due publications, 24-hour challenge deadline reminders,
+ready interview reports, and scheduled notification deliveries every minute,
+including immediately after a database-backed server restart. MongoDB state
+transitions, per-user notification idempotency keys, delivery leases, and the
+notification TTL index make repeated runs safe and clean up notification records
+after 90 days.

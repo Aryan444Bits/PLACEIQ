@@ -2,16 +2,22 @@ import { createServer } from 'node:http';
 import app from './src/app.js';
 import env from './src/config/env.js';
 import connectDB from './src/config/db.js';
-import { publishDueChallenges, startChallengeScheduler } from './src/services/challengeScheduler.service.js';
+import {
+  publishDueChallenges,
+  startChallengeScheduler,
+  stopChallengeScheduler,
+} from './src/services/challengeScheduler.service.js';
 import codeSubmissionService from './src/services/codeExecution/codeSubmission.service.js';
 import mockInterviewService from './src/services/mockInterview.service.js';
 import candidateMatchingService from './src/services/candidateMatching.service.js';
 import { attachInterviewSockets } from './src/socket/interviewSocket.js';
+import { setNotificationSocketServer } from './src/services/notification.service.js';
 
 const PORT = env.PORT || 5000;
 
 const server = createServer(app);
 export const io = attachInterviewSockets(server);
+setNotificationSocketServer(io);
 
 // Connect to MongoDB
 connectDB().then(async (connection) => {
@@ -43,6 +49,7 @@ server.on('error', (err) => {
 const handleShutdown = (signal) => {
   console.log(`Received ${signal}. Shutting down server...`);
   candidateMatchingService.stopWorker();
+  stopChallengeScheduler();
   io.close(() => {
     console.log('Server shut down successfully.');
     process.exit(0);

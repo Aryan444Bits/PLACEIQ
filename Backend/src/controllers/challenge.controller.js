@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import CodingChallenge from '../models/codingChallenge.model.js';
+import { announceChallengePublished } from '../services/notification.service.js';
 import { validateChallengeInput, validateTestCaseInput } from '../validators/challenge.validator.js';
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
@@ -172,6 +173,11 @@ export const createChallenge = async (req, res, next) => {
     if (statusError) return sendError(res, 400, 'INVALID_PUBLICATION_SCHEDULE', statusError.error);
 
     await challenge.save();
+    if (challenge.status === 'published') {
+      await announceChallengePublished(challenge).catch((error) => {
+        console.error(`Challenge announcement failed for ${challenge._id}:`, error);
+      });
+    }
     return res.status(201).json({
       success: true,
       message: 'Challenge created successfully.',
@@ -198,10 +204,16 @@ export const updateChallenge = async (req, res, next) => {
     const challenge = await CodingChallenge.findById(req.params.id).select(managementProjection);
     if (!challenge) return sendError(res, 404, 'CHALLENGE_NOT_FOUND', 'Challenge not found.');
 
+    const wasPublished = challenge.status === 'published';
     const statusError = assignChallengeInput(challenge, validation.sanitized);
     if (statusError) return sendError(res, 400, 'INVALID_PUBLICATION_SCHEDULE', statusError.error);
 
     await challenge.save();
+    if (!wasPublished && challenge.status === 'published') {
+      await announceChallengePublished(challenge).catch((error) => {
+        console.error(`Challenge announcement failed for ${challenge._id}:`, error);
+      });
+    }
     return res.status(200).json({
       success: true,
       message: 'Challenge updated successfully.',

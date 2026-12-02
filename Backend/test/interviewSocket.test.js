@@ -3,6 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { io as createClient } from 'socket.io-client';
 import { attachInterviewSockets } from '../src/socket/interviewSocket.js';
+import { notificationRoomFor } from '../src/services/notification.service.js';
 
 const interviewId = 'interview-1';
 const firstQuestion = { questionNumber: 1, questionType: 'technical', questionText: 'How do you design an API?' };
@@ -125,6 +126,9 @@ describe('authenticated interview sockets', () => {
 
   test('authorizes rooms from the JWT identity and resumes saved question state', async () => {
     const otherStudent = await connect('student-2');
+    const otherStudentRoom = await socketServer.in(notificationRoomFor('student-2')).fetchSockets();
+    assert.equal(otherStudentRoom.length, 1);
+    assert.equal((await socketServer.in(notificationRoomFor('student-1')).fetchSockets()).length, 0);
     const denied = await expectAck(otherStudent, 'interview:join', {
       interviewId,
       userId: 'student-1',
@@ -133,6 +137,7 @@ describe('authenticated interview sockets', () => {
     assert.equal(denied.error.code, 'INTERVIEW_NOT_FOUND');
 
     const student = await connect('student-1');
+    assert.equal((await socketServer.in(notificationRoomFor('student-1')).fetchSockets()).length, 1);
     const joined = await expectAck(student, 'interview:join', { interviewId });
     assert.equal(joined.success, true);
 

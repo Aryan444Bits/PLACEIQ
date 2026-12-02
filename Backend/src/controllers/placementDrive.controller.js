@@ -11,6 +11,7 @@ import {
 import { driveMatchesScope, studentScopeFilter } from '../utils/placementScope.js';
 import ApiError from '../utils/apiError.js';
 import { validateListApplications } from '../validators/job.validator.js';
+import { notifyActiveStudents } from '../services/notification.service.js';
 
 const invalidInput = (res, error, code) => res.status(400).json({
   success: false,
@@ -46,6 +47,15 @@ export const createPlacementDrive = async (req, res, next) => {
       startsAt: new Date(parsed.data.startsAt),
       endsAt: new Date(parsed.data.endsAt),
       coordinatorId: req.user._id,
+    });
+    await notifyActiveStudents({
+      title: 'New placement drive',
+      message: `${drive.title} at ${drive.institution} has been announced.`,
+      type: 'drive_announcement',
+      link: `/placement-drives/${drive._id}`,
+      dedupeKey: `placement-drive:${drive._id}`,
+    }).catch((error) => {
+      console.error(`Placement drive announcement failed for ${drive._id}:`, error);
     });
     return res.status(201).json({ success: true, data: { drive } });
   } catch (error) {

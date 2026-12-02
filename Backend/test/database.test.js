@@ -290,5 +290,12 @@ describe('CareerSync AI Database Schema & Entity Tests', () => {
       ([idx, opts]) => idx.createdAt === 1 && opts.expireAfterSeconds === 7776000
     );
     assert.ok(hasTtlIndex, 'Notification must have 90-day TTL index on createdAt');
+    const hasUniqueDedupeIndex = notifIndexes.some(
+      ([idx, opts]) => idx.userId === 1
+        && idx.dedupeKey === 1
+        && opts.unique === true
+        && opts.partialFilterExpression?.dedupeKey?.$type === 'string'
+    );
+    assert.ok(hasUniqueDedupeIndex, 'Notifications must be idempotent per user and dedupe key');
   });
 });

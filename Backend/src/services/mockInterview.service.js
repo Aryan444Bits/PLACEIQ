@@ -962,6 +962,7 @@ class MockInterviewService {
               questionEvaluations: evaluation.questionEvaluations,
             },
             completedAt,
+            reportNotificationSentAt: null,
             elapsedSeconds,
             holdsStudentLock: false,
           },

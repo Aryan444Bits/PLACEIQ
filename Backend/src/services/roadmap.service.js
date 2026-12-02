@@ -7,6 +7,7 @@ import MockInterview from '../models/mockInterview.model.js';
 import CodingSubmission from '../models/codingSubmission.model.js';
 import LearningRoadmap from '../models/learningRoadmap.model.js';
 import RoadmapProgress from '../models/roadmapProgress.model.js';
+import { createNotification } from './notification.service.js';
 
 const resourceSchema = z.object({
   title: z.string().trim().min(1).max(160),
@@ -320,6 +321,7 @@ export class RoadmapService {
     roadmapModel = LearningRoadmap,
     progressModel = RoadmapProgress,
     aiGenerator = requestRoadmap,
+    notificationService = null,
   } = {}) {
     this.profileModel = profileModel;
     this.resumeModel = resumeModel;
@@ -328,6 +330,7 @@ export class RoadmapService {
     this.roadmapModel = roadmapModel;
     this.progressModel = progressModel;
     this.aiGenerator = aiGenerator;
+    this.notificationService = notificationService;
   }
 
   async generate({ studentId, targetRole, learningGoals = [], durationWeeks = 8, hoursPerWeek = 10 }) {
@@ -349,7 +352,25 @@ export class RoadmapService {
       if (!createdByAnotherRequest) throw error;
       return { roadmap: await this.getRoadmap(studentId), created: false };
     }
-    return { roadmap: await this.getRoadmap(studentId, roadmap._id), created: true };
+    const result = { roadmap: await this.getRoadmap(studentId, roadmap._id), created: true };
+    await this.notifyRoadmapUpdate(studentId, result.roadmap);
+    return result;
+  }
+
+  async notifyRoadmapUpdate(studentId, roadmap) {
+    if (!this.notificationService) return;
+    try {
+      await this.notificationService({
+        userId: studentId,
+        title: 'Your learning roadmap is ready',
+        message: `Your ${roadmap.targetRole} learning roadmap is ready to follow.`,
+        type: 'roadmap_update',
+        link: '/students/me/roadmap',
+        dedupeKey: `roadmap-created:${roadmap._id}`,
+      });
+    } catch (error) {
+      console.error(`Roadmap notification failed for ${studentId}:`, error);
+    }
   }
 
   async buildRoadmap({ studentId, targetRole, learningGoals, durationWeeks, hoursPerWeek }) {
@@ -528,7 +549,9 @@ export class RoadmapService {
         generatedBy: 'ai_openrouter',
       });
       await this.ensureTaskProgress(roadmap, studentId, preservedProgress);
-      return { roadmap: await this.getRoadmap(studentId, roadmap._id), preservedCompletedTasks: preservedProgress.length };
+      const currentRoadmap = await this.getRoadmap(studentId, roadmap._id);
+      await this.notifyRoadmapUpdate(studentId, currentRoadmap);
+      return { roadmap: currentRoadmap, preservedCompletedTasks: preservedProgress.length };
     } catch (error) {
       if (error.code === 11000) {
         const concurrentRoadmap = await this.roadmapModel.findOne({
@@ -556,5 +579,5 @@ export class RoadmapService {
   }
 }
 
-export const roadmapService = new RoadmapService();
+export const roadmapService = new RoadmapService({ notificationService: createNotification });
 export default roadmapService;

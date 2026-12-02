@@ -26,7 +26,9 @@ const notificationSchema = new Schema(
         'application_update',
         'drive_announcement',
         'interview_feedback',
+        'challenge_published',
         'challenge_reminder',
+        'roadmap_update',
         'system',
       ],
       required: true,
@@ -44,6 +46,39 @@ const notificationSchema = new Schema(
       type: Date,
       default: null,
     },
+    dedupeKey: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    scheduledFor: {
+      type: Date,
+      default: null,
+    },
+    deliveryStatus: {
+      type: String,
+      enum: ['pending', 'scheduled', 'processing', 'delivered'],
+      default: 'pending',
+      index: true,
+    },
+    deliveryAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    deliveryLeaseUntil: {
+      type: Date,
+      default: null,
+    },
+    deliveredAt: {
+      type: Date,
+      default: null,
+    },
+    lastDeliveryError: {
+      type: String,
+      default: null,
+      maxlength: 500,
+    },
   },
   {
     timestamps: true,
@@ -52,6 +87,11 @@ const notificationSchema = new Schema(
 
 // Compound index for user inbox queries (unread first, latest first)
 notificationSchema.index({ userId: 1, isRead: 1, createdAt: -1 });
+notificationSchema.index(
+  { userId: 1, dedupeKey: 1 },
+  { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string' } } }
+);
+notificationSchema.index({ deliveryStatus: 1, scheduledFor: 1, deliveryLeaseUntil: 1 });
 
 // Automatic retention policy: TTL index purges notifications after 90 days (7,776,000 seconds)
 notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 7776000 });

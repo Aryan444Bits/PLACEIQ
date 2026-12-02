@@ -9,6 +9,7 @@ import { PlacementDrive } from '../models/placementDrive.model.js';
 import { driveMatchesScope, studentScopeFilter } from '../utils/placementScope.js';
 import ApiError from '../utils/apiError.js';
 import candidateMatchingService from './candidateMatching.service.js';
+import { createNotification, notifyActiveStudents } from './notification.service.js';
 
 const managerRoles = new Set(['admin']);
 const applicationTransitions = {
@@ -63,6 +64,7 @@ export class JobApplicationService {
     this.userModel = models.User || User;
     this.driveModel = models.PlacementDrive || PlacementDrive;
     this.candidateMatching = models.candidateMatchingService || candidateMatchingService;
+    this.notificationService = models.notificationService || null;
     this.now = models.now || (() => new Date());
   }
 
@@ -211,6 +213,19 @@ export class JobApplicationService {
     if (published) {
       await this.candidateMatching.refreshJob(published);
       published.recommendationStatus = 'queued';
+      if (this.notificationService) {
+        try {
+          await this.notificationService.notifyActiveStudents({
+            title: 'New job opportunity',
+            message: `${published.title} is now accepting applications.`,
+            type: 'job_alert',
+            link: `/jobs/${published._id}`,
+            dedupeKey: `job-published:${published._id}`,
+          }, { userModel: this.userModel });
+        } catch (error) {
+          console.error(`Job announcement failed for ${published._id}:`, error);
+        }
+      }
       return published;
     }
     throw new ApiError(409, 'Job status changed before it could be published.', 'JOB_STATE_CHANGED');
@@ -602,8 +617,24 @@ export class JobApplicationService {
     if (!updatedApplication) {
       throw new ApiError(409, 'Application status changed before this update could be saved.', 'APPLICATION_STATE_CHANGED');
     }
+    if (this.notificationService) {
+      try {
+        await this.notificationService.createNotification({
+          userId: updatedApplication.studentId,
+          title: 'Application status updated',
+          message: `Your application for ${job.title} is now ${status.replaceAll('_', ' ')}.`,
+          type: 'application_update',
+          link: '/applications/me',
+          dedupeKey: `application-status:${updatedApplication._id}:${status}`,
+        });
+      } catch (error) {
+        console.error(`Application status notification failed for ${updatedApplication._id}:`, error);
+      }
+    }
     return updatedApplication;
   }
 }
 
-export const jobApplicationService = new JobApplicationService();
+export const jobApplicationService = new JobApplicationService({
+  notificationService: { createNotification, notifyActiveStudents },
+});

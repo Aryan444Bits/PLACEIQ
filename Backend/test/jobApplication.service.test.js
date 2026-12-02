@@ -319,10 +319,12 @@ describe('Job application service', () => {
   });
 
   test('appends recruiter status changes to application history and blocks invalid transitions', async () => {
+    const notifications = [];
     const application = {
       _id: applicationId,
       jobId,
       companyId,
+      studentId,
       status: 'applied',
       statusHistory: [{ status: 'applied' }],
     };
@@ -332,6 +334,11 @@ describe('Job application service', () => {
       now: () => fixedNow,
       Job: { findById: () => query(job) },
       Company: { findById: () => query({ _id: companyId, recruiters: [recruiterId] }) },
+      notificationService: {
+        async createNotification(notification) {
+          notifications.push(notification);
+        },
+      },
       JobApplication: {
         findById: () => query(application),
         async findOneAndUpdate(filter, update) {
@@ -347,6 +354,13 @@ describe('Job application service', () => {
     await service.updateApplicationStatus(applicationId, recruiter, 'shortlisted');
     await service.updateApplicationStatus(applicationId, recruiter, 'selected');
     assert.deepEqual(application.statusHistory.map(({ status }) => status), ['applied', 'under_review', 'shortlisted', 'selected']);
+    assert.deepEqual(notifications.map(({ type }) => type), [
+      'application_update',
+      'application_update',
+      'application_update',
+    ]);
+    assert.equal(notifications[0].userId, studentId);
+    assert.equal(notifications[0].dedupeKey, `application-status:${applicationId}:under_review`);
     await assert.rejects(
       service.updateApplicationStatus(applicationId, recruiter, 'under_review'),
       { code: 'INVALID_APPLICATION_TRANSITION', statusCode: 409 }
@@ -356,6 +370,7 @@ describe('Job application service', () => {
   test('supports draft creation, partial updates, publish, close, archive, and draft deletion', async () => {
     let job = null;
     let deletionCount = 0;
+    const jobNotifications = [];
     const recruiter = { _id: recruiterId, role: 'recruiter' };
     const company = { _id: companyId, recruiters: [recruiterId] };
     let hasApplicationHistory = false;
@@ -365,6 +380,11 @@ describe('Job application service', () => {
         async refreshJob(value) {
           value.recommendationStatus = 'queued';
           return value;
+        },
+      },
+      notificationService: {
+        async notifyActiveStudents(notification) {
+          jobNotifications.push(notification);
         },
       },
       Company: { findById: () => query(company) },
@@ -425,6 +445,9 @@ describe('Job application service', () => {
     await service.publishJob(jobId, recruiter);
     assert.equal(job.status, 'published');
     assert.equal(job.recommendationStatus, 'queued');
+    assert.equal(jobNotifications.length, 1);
+    assert.equal(jobNotifications[0].type, 'job_alert');
+    assert.equal(jobNotifications[0].dedupeKey, `job-published:${jobId}`);
     await service.closeJob(jobId, recruiter);
     assert.equal(job.status, 'closed');
 

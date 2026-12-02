@@ -3,6 +3,7 @@ import corsOptions from '../config/cors.js';
 import User from '../models/user.model.js';
 import { verifyToken } from '../utils/token.js';
 import mockInterviewService from '../services/mockInterview.service.js';
+import { notificationRoomFor } from '../services/notification.service.js';
 
 const roomFor = (interviewId) => `interview:${interviewId}`;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -166,6 +167,8 @@ export const attachInterviewSockets = (
   void runExpirySweep();
 
   io.on('connection', (socket) => {
+    socket.join(notificationRoomFor(socket.data.user.id));
+
     const requireJoinedRoom = (interviewId) => {
       if (!socket.rooms.has(roomFor(interviewId))) {
         const error = new Error('Join this interview before sending actions.');

@@ -28,38 +28,31 @@ The UI supports instant Light/Dark toggling via `ThemeContext` (persisted in `lo
 
 ### 1. Student Workspace (`role: 'student'`)
 - `/dashboard` – KPI overview, Personalized Learning Roadmap, AI Mock Interview spotlight, Recent Coding Challenges, Active Applications
-- `/profile` – Student profile details & PDF resume upload/download/delete
-- `/mock-interview` – AI Mock Interview launch & past session scores
-- `/coding-challenges` – Filterable problem list (`All`, `Easy`, `Medium`, `Hard`) & submission stats
-- `/roadmap` – Multi-stage (`Foundation`, `Intermediate`, `Advanced`) milestone tracker
-- `/github-review` – GitHub connection & AI repository review cards
-- `/jobs` – Searchable campus job & internship listings
+- `/profile` – Student profile details, Edit Profile modal (`PUT /students/me`), and PDF resume upload/authenticated download/delete
+- `/mock-interview` – AI Mock Interview sessions, history, and persisted evaluation reports
+- `/coding-challenges` – Backend-backed coding challenges (`All`, `Easy`, `Medium`, `Hard`), Run/Submit execution, and test-case results
+- `/roadmap` – Backend-persisted learning roadmap with generate/regenerate and milestone task completion
+- `/github-review` – GitHub repository URL submission, review history, and detailed AI review output
+- `/jobs` – Paginated campus job & internship listings with search and application status tracking
 
 ### 2. Recruiter Command Center (`role: 'recruiter'`)
-- `/recruiter/dashboard` – Hiring KPIs (`Active Postings`, `Total Applied`, `To Review`, `Hired`), Applicant Pipeline with quick actions & Candidate Drawer, Active Job Postings
-- `/recruiter/jobs` – Job Postings Manager with Create/Edit modal & status toggle
+- `/recruiter/dashboard` – Live job postings & applicant KPIs, recent postings, and deferred interview scheduling notice
+- `/recruiter/jobs` – Job Postings Manager with Create/Edit modal (`CompanySelect`, ISO-offset deadlines) & Publish/Close actions
 - `/recruiter/applicants` – Full filterable Applicant Pipeline & slide-over Candidate/Resume Drawer
-- `/recruiter/interviews` – Upcoming candidate interview schedule
-- `/recruiter/hires` – Selected candidates list with CSV export
-- `/recruiter/settings` – Company profile & notification preferences
+- `/recruiter/interviews`, `/recruiter/hires`, `/recruiter/settings` – Deferred (`Coming Soon` — awaiting backend endpoints; hidden from sidebar)
 
 ### 3. Placement Coordinator Workspace (`role: 'coordinator'`)
-- `/coordinator/dashboard` – Placement Rate sparkline, Active Drives, Shortlisted/Companies KPIs, Cohort Status & Drives, Student Readiness metrics & gauge
-- `/coordinator/companies` – Partner Companies directory & Add Company modal
-- `/coordinator/drives` – Placement Drives manager & Create/Edit Drive modal
-- `/coordinator/analytics` – Branch-wise placement rates & cohort readiness funnel
-- `/coordinator/students` – Searchable student roster, drive eligibility toggle & CSV export
-- `/coordinator/challenges` – Cohort coding challenge manager
-- `/coordinator/alerts` – Broadcast campus announcements & notification history
+- `/coordinator/dashboard` – Live drives & cohort student KPIs, recent drives, and deferred analytics/broadcasts notice
+- `/coordinator/drives` – Placement Drives manager & Create/Edit Drive modal (`CompanySelect`, ISO-offset `startsAt`/`endsAt`, `planned`/`active`/`completed`/`cancelled`)
+- `/coordinator/students` – Scoped student roster with profile verification and placement status updates
+- `/coordinator/challenges` – Cohort coding challenge assignment (`ChallengeForm`)
+- `/coordinator/companies`, `/coordinator/analytics`, `/coordinator/alerts` – Deferred (`Coming Soon` — awaiting backend endpoints; hidden from sidebar)
 
 ### 4. Admin Control Center (`role: 'admin'`)
-- `/admin/dashboard` – Total Users, Pending Approvals, Active Services, AI API Usage, Approval Queue, System Health & Audit Logs
+- `/admin/dashboard` – Live platform totals (users, companies, coding problems) and deferred governance notice
 - `/admin/users` – User Management table with inline role switcher & Suspend/Activate toggle
-- `/admin/approvals` – Pending Recruiter & Coordinator verification queue
-- `/admin/problems` – Coding Challenge Problem Bank CRUD
-- `/admin/health` – Service diagnostics & latency monitoring
-- `/admin/logs` – Filterable security & audit log trail
-- `/admin/settings` – Platform auth gates, OpenRouter model & rate-limit settings
+- `/admin/problems` – Coding Challenge Problem Bank CRUD (`/challenges` + `ChallengeForm`)
+- `/admin/approvals`, `/admin/health`, `/admin/logs`, `/admin/settings` – Deferred (`Coming Soon` — awaiting backend endpoints; hidden from sidebar)
 
 ---
 
@@ -94,15 +87,15 @@ Frontend/
 ├── public/
 │   └── favicon.svg                # PlaceIQ obsidian + emerald vector favicon
 ├── src/
-│   ├── api/                       # Role API service layers (recruiter, coordinator, admin)
+│   ├── api/                       # Role & feature API layers (student, recruiter, coordinator, admin, notifications)
 │   ├── components/
-│   │   ├── common/PlaceIQLogo.jsx # Theme-aware SVG brand mark & wordmark
+│   │   ├── common/                # PlaceIQLogo, CompanySelect, ChallengeForm, FormError, ComingSoonCard
 │   │   ├── coordinator/           # Drive, Company & Alert broadcast modals
 │   │   ├── dashboard/             # Student dashboard cards
-│   │   ├── layout/                # AppLayout, role-aware Sidebar & Topbar
+│   │   ├── layout/                # AppLayout, role-aware Sidebar & Topbar (live notifications)
 │   │   └── recruiter/             # JobFormModal, CandidateDrawer, RejectConfirmModal, StatusPill
 │   ├── context/                   # AuthContext & ThemeContext
-│   ├── lib/                       # Axios client (api.js) & class utilities (utils.js)
+│   ├── lib/                       # api.js, tokens.js, date.js, enums.js, utils.js
 │   ├── pages/
 │   │   ├── admin/                 # Admin Control Center pages
 │   │   ├── coordinator/           # Coordinator Workspace pages

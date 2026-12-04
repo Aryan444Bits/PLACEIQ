@@ -1,25 +1,34 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Code2, Plus, Trash2 } from 'lucide-react';
+import { Code2, Trash2 } from 'lucide-react';
 import { adminApi } from '../../api/admin.api';
+import { normalizeApiError } from '../../lib/api';
+import ChallengeForm from '../../components/common/ChallengeForm';
 
 export default function ProblemBankPage() {
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState('');
-  const [difficulty, setDifficulty] = useState('Medium');
-  const [topic, setTopic] = useState('Dynamic Programming');
+  const [formError, setFormError] = useState(null);
 
-  const { data: problems = [], isLoading } = useQuery({
+  const { data: problemsRes, isLoading } = useQuery({
     queryKey: ['admin-problems'],
-    queryFn: adminApi.getProblems,
+    queryFn: () => adminApi.getProblems({ limit: 50 }),
   });
+
+  const problems = Array.isArray(problemsRes?.data)
+    ? problemsRes.data
+    : Array.isArray(problemsRes?.challenges)
+      ? problemsRes.challenges
+      : Array.isArray(problemsRes)
+        ? problemsRes
+        : [];
 
   const createMutation = useMutation({
     mutationFn: adminApi.createProblem,
     onSuccess: () => {
+      setFormError(null);
       queryClient.invalidateQueries({ queryKey: ['admin-problems'] });
-      setTitle('');
     },
+    onError: (err) => setFormError(err.normalized || normalizeApiError(err)),
   });
 
   const deleteMutation = useMutation({
@@ -29,10 +38,10 @@ export default function ProblemBankPage() {
     },
   });
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    createMutation.mutate({ title: title.trim(), difficulty, topic });
+  const handleCreate = (payload, resetForm) => {
+    createMutation.mutate(payload, {
+      onSuccess: () => resetForm?.(),
+    });
   };
 
   return (
@@ -46,87 +55,64 @@ export default function ProblemBankPage() {
         </p>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white dark:bg-[#111114] border border-[#E5E1D8] dark:border-white/10 rounded-2xl p-5 flex flex-col sm:flex-row gap-3"
-      >
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Problem title (e.g., LRU Cache)..."
-          className="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white focus:outline-none focus:border-[#C2410C] focus:ring-2 focus:ring-[#C2410C]/15"
-        />
-        <select
-          value={difficulty}
-          onChange={(e) => setDifficulty(e.target.value)}
-          className="px-3.5 py-2.5 rounded-xl text-sm bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white"
-        >
-          <option value="Easy">Easy</option>
-          <option value="Medium">Medium</option>
-          <option value="Hard">Hard</option>
-        </select>
-        <input
-          type="text"
-          value={topic}
-          onChange={(e) => setTopic(e.target.value)}
-          placeholder="Topic"
-          className="w-full sm:w-48 px-3.5 py-2.5 rounded-xl text-sm bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white"
-        />
-        <button
-          type="submit"
-          disabled={createMutation.isPending}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Add Problem
-        </button>
-      </form>
+      <ChallengeForm
+        onSubmit={handleCreate}
+        isPending={createMutation.isPending}
+        error={formError}
+        submitLabel="Add Problem"
+      />
 
       <div className="bg-white dark:bg-[#111114] border border-[#E5E1D8] dark:border-white/10 rounded-2xl divide-y divide-[#E5E1D8]/60 dark:divide-white/10">
         {isLoading ? (
           <div className="p-8 text-center text-sm text-[#5C544E] dark:text-zinc-400">
             Loading problems...
           </div>
+        ) : problems.length === 0 ? (
+          <div className="p-8 text-center text-sm text-[#5C544E] dark:text-zinc-400">
+            No problems found.
+          </div>
         ) : (
-          problems.map((prob) => (
-            <div key={prob._id} className="p-5 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-[#FFF0E6] dark:bg-[#22C55E]/15 flex items-center justify-center text-[#C2410C] dark:text-[#22C55E] shrink-0">
-                  <Code2 className="w-4 h-4" />
+          problems.map((prob) => {
+            const diff = String(prob.difficulty || 'medium').toLowerCase();
+            return (
+              <div key={prob._id || prob.id} className="p-5 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#FFF0E6] dark:bg-[#22C55E]/15 flex items-center justify-center text-[#C2410C] dark:text-[#22C55E] shrink-0">
+                    <Code2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#1C1510] dark:text-white">
+                      {prob.title}
+                    </h3>
+                    <p className="text-xs text-[#5C544E] dark:text-zinc-400 mt-0.5">
+                      {prob.topic || prob.category || 'Algorithms'} · Acceptance {prob.acceptance ?? '62%'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-[#1C1510] dark:text-white">
-                    {prob.title}
-                  </h3>
-                  <p className="text-xs text-[#5C544E] dark:text-zinc-400 mt-0.5">
-                    {prob.topic} · Acceptance {prob.acceptance ?? '62%'}
-                  </p>
-                </div>
-              </div>
 
-              <div className="flex items-center gap-3">
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                    prob.difficulty === 'Easy'
-                      ? 'bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30'
-                      : prob.difficulty === 'Medium'
-                      ? 'bg-amber-50 text-[#D97706] border border-amber-200 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] dark:border-[#F59E0B]/30'
-                      : 'bg-rose-50 text-[#B91C1C] border border-rose-200 dark:bg-[#F43F5E]/15 dark:text-[#F43F5E] dark:border-[#F43F5E]/30'
-                  }`}
-                >
-                  {prob.difficulty}
-                </span>
-                <button
-                  onClick={() => deleteMutation.mutate(prob._id)}
-                  className="p-2 rounded-lg text-[#5C544E] hover:text-[#B91C1C] hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-[#F43F5E] dark:hover:bg-[#F43F5E]/10 transition-colors"
-                  title="Delete problem"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium capitalize ${
+                      diff === 'easy'
+                        ? 'bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30'
+                        : diff === 'medium'
+                        ? 'bg-amber-50 text-[#D97706] border border-amber-200 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] dark:border-[#F59E0B]/30'
+                        : 'bg-rose-50 text-[#B91C1C] border border-rose-200 dark:bg-[#F43F5E]/15 dark:text-[#F43F5E] dark:border-[#F43F5E]/30'
+                    }`}
+                  >
+                    {diff}
+                  </span>
+                  <button
+                    onClick={() => deleteMutation.mutate(prob._id || prob.id)}
+                    className="p-2 rounded-lg text-[#5C544E] hover:text-[#B91C1C] hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-[#F43F5E] dark:hover:bg-[#F43F5E]/10 transition-colors cursor-pointer"
+                    title="Delete problem"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

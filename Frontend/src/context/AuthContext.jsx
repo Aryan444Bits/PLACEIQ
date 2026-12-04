@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authApi } from '../lib/api';
+import { isDevToken } from '../lib/tokens';
 
 const AuthContext = createContext(null);
 
@@ -60,7 +61,7 @@ export function AuthProvider({ children }) {
     }
 
     // If it's a dev token, do not call backend
-    if (token.startsWith('dev-token-')) {
+    if (isDevToken(token)) {
       const stored = localStorage.getItem('cs_user');
       if (stored) {
         try {
@@ -117,7 +118,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     const token = localStorage.getItem('cs_token');
-    if (token && !token.startsWith('dev-token-')) {
+    if (token && !isDevToken(token)) {
       try { await authApi.logout(); } catch { /* ignore */ }
     }
     localStorage.removeItem('cs_token');

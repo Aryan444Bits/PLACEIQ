@@ -11,16 +11,23 @@ export default function JobPostingsPage() {
   const [editingJob, setEditingJob] = useState(null);
   const [filter, setFilter] = useState('all');
 
-  const { data: jobs = [], isLoading } = useQuery({
+  const { data: jobsRes, isLoading } = useQuery({
     queryKey: ['recruiter-jobs'],
-    queryFn: recruiterApi.getRecruiterJobs,
+    queryFn: () => recruiterApi.getRecruiterJobs({ limit: 50 }),
   });
+
+  const jobs = Array.isArray(jobsRes?.data)
+    ? jobsRes.data
+    : Array.isArray(jobsRes?.jobs)
+      ? jobsRes.jobs
+      : Array.isArray(jobsRes)
+        ? jobsRes
+        : [];
 
   const createMutation = useMutation({
     mutationFn: recruiterApi.createJob,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recruiter-jobs'] });
-      queryClient.invalidateQueries({ queryKey: ['recruiter-stats'] });
       setModalOpen(false);
     },
   });
@@ -34,13 +41,31 @@ export default function JobPostingsPage() {
     },
   });
 
-  const toggleMutation = useMutation({
-    mutationFn: recruiterApi.toggleJobStatus,
+  const publishMutation = useMutation({
+    mutationFn: recruiterApi.publishJob,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recruiter-jobs'] });
-      queryClient.invalidateQueries({ queryKey: ['recruiter-stats'] });
     },
   });
+
+  const closeMutation = useMutation({
+    mutationFn: recruiterApi.closeJob,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['recruiter-jobs'] });
+    },
+  });
+
+  const toggleMutation = {
+    isPending: publishMutation.isPending || closeMutation.isPending,
+    mutate: (id) => {
+      const target = jobs.find((j) => (j._id || j.id) === id);
+      if (target?.status === 'published') {
+        closeMutation.mutate(id);
+      } else {
+        publishMutation.mutate(id);
+      }
+    },
+  };
 
   const filtered = jobs.filter((j) => (filter === 'all' ? true : j.status === filter));
 
@@ -56,10 +81,9 @@ export default function JobPostingsPage() {
 
   const handleSubmit = (payload) => {
     if (editingJob) {
-      updateMutation.mutate({ id: editingJob._id, payload });
-    } else {
-      createMutation.mutate(payload);
+      return updateMutation.mutateAsync({ id: editingJob._id || editingJob.id, payload });
     }
+    return createMutation.mutateAsync(payload);
   };
 
   return (

@@ -1,31 +1,38 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Code2, Plus, Users } from 'lucide-react';
+import { Code2, Users } from 'lucide-react';
 import { coordinatorApi } from '../../api/coordinator.api';
+import { normalizeApiError } from '../../lib/api';
+import ChallengeForm from '../../components/common/ChallengeForm';
 
 export default function CoordinatorChallengesPage() {
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState('');
-  const [difficulty, setDifficulty] = useState('Medium');
-  const [topic, setTopic] = useState('Graphs');
+  const [formError, setFormError] = useState(null);
 
-  const { data: challenges = [], isLoading } = useQuery({
+  const { data: challengesRes = [], isLoading } = useQuery({
     queryKey: ['coordinator-challenges'],
     queryFn: coordinatorApi.getCoordinatorChallenges,
   });
 
+  const challenges = Array.isArray(challengesRes?.data)
+    ? challengesRes.data
+    : Array.isArray(challengesRes)
+      ? challengesRes
+      : [];
+
   const createMutation = useMutation({
     mutationFn: coordinatorApi.createCoordinatorChallenge,
     onSuccess: () => {
+      setFormError(null);
       queryClient.invalidateQueries({ queryKey: ['coordinator-challenges'] });
-      setTitle('');
     },
+    onError: (err) => setFormError(err.normalized || normalizeApiError(err)),
   });
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    createMutation.mutate({ title: title.trim(), difficulty, topic });
+  const handleCreate = (payload, resetForm) => {
+    createMutation.mutate(payload, {
+      onSuccess: () => resetForm?.(),
+    });
   };
 
   return (
@@ -39,42 +46,12 @@ export default function CoordinatorChallengesPage() {
         </p>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white dark:bg-[#111114] border border-[#E5E1D8] dark:border-white/10 rounded-2xl p-5 flex flex-col sm:flex-row gap-3"
-      >
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="New challenge title (e.g., Course Schedule II)..."
-          className="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white focus:outline-none focus:border-[#C2410C] focus:ring-2 focus:ring-[#C2410C]/15"
-        />
-        <select
-          value={difficulty}
-          onChange={(e) => setDifficulty(e.target.value)}
-          className="px-3.5 py-2.5 rounded-xl text-sm bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white"
-        >
-          <option value="Easy">Easy</option>
-          <option value="Medium">Medium</option>
-          <option value="Hard">Hard</option>
-        </select>
-        <input
-          type="text"
-          value={topic}
-          onChange={(e) => setTopic(e.target.value)}
-          placeholder="Topic"
-          className="w-full sm:w-40 px-3.5 py-2.5 rounded-xl text-sm bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white"
-        />
-        <button
-          type="submit"
-          disabled={createMutation.isPending}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Assign
-        </button>
-      </form>
+      <ChallengeForm
+        onSubmit={handleCreate}
+        isPending={createMutation.isPending}
+        error={formError}
+        submitLabel="Assign"
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {isLoading ? (
@@ -82,7 +59,7 @@ export default function CoordinatorChallengesPage() {
         ) : (
           challenges.map((ch) => (
             <div
-              key={ch._id}
+              key={ch._id || ch.id}
               className="bg-white dark:bg-[#111114] border border-[#E5E1D8] dark:border-white/10 rounded-2xl p-5 flex items-center justify-between gap-4"
             >
               <div className="flex items-start gap-3">
@@ -91,8 +68,8 @@ export default function CoordinatorChallengesPage() {
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-[#1C1510] dark:text-white">{ch.title}</h3>
-                  <p className="text-xs text-[#5C544E] dark:text-zinc-400 mt-0.5">
-                    {ch.topic} · {ch.difficulty}
+                  <p className="text-xs text-[#5C544E] dark:text-zinc-400 mt-0.5 capitalize">
+                    {ch.topic || ch.category} · {String(ch.difficulty || '').toLowerCase()}
                   </p>
                 </div>
               </div>

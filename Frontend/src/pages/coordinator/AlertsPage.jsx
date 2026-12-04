@@ -1,24 +1,11 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Megaphone, Bell, Clock } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Megaphone, Bell, Clock, Info } from 'lucide-react';
 import { coordinatorApi } from '../../api/coordinator.api';
-import AlertBroadcastModal from '../../components/coordinator/AlertBroadcastModal';
 
 export default function AlertsPage() {
-  const queryClient = useQueryClient();
-  const [modalOpen, setModalOpen] = useState(false);
-
   const { data: alerts = [], isLoading } = useQuery({
     queryKey: ['coordinator-alerts'],
     queryFn: coordinatorApi.getAlerts,
-  });
-
-  const broadcastMutation = useMutation({
-    mutationFn: coordinatorApi.broadcastAlert,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['coordinator-alerts'] });
-      setModalOpen(false);
-    },
   });
 
   return (
@@ -33,12 +20,19 @@ export default function AlertsPage() {
           </p>
         </div>
         <button
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors shrink-0"
+          type="button"
+          disabled
+          title="Coming soon — awaiting backend broadcast endpoint"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#C2410C] text-white dark:bg-white dark:text-[#09090B] opacity-50 cursor-not-allowed shrink-0"
         >
           <Megaphone className="w-4 h-4" />
           New Broadcast
         </button>
+      </div>
+
+      <div className="flex items-center gap-2.5 rounded-xl border border-[#FAD3B4] bg-[#FDF3EB] px-4 py-3 text-xs font-medium text-[#C2410C] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+        <Info className="w-4 h-4 shrink-0" />
+        <span>Campus broadcast creation is coming soon — awaiting backend broadcast endpoint.</span>
       </div>
 
       <div className="bg-white dark:bg-[#111114] border border-[#E5E1D8] dark:border-white/10 rounded-2xl divide-y divide-[#E5E1D8]/60 dark:divide-white/10">
@@ -73,13 +67,6 @@ export default function AlertsPage() {
           ))
         )}
       </div>
-
-      <AlertBroadcastModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onSubmit={(payload) => broadcastMutation.mutate(payload)}
-        isPending={broadcastMutation.isPending}
-      />
     </div>
   );
 }

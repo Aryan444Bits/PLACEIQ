@@ -8,10 +8,16 @@ export default function UserManagementPage() {
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('all');
 
-  const { data: users = [], isLoading } = useQuery({
+  const { data: usersRes, isLoading } = useQuery({
     queryKey: ['admin-users', role, search],
     queryFn: () => adminApi.getAllUsers({ role, search }),
   });
+
+  const users = Array.isArray(usersRes?.data)
+    ? usersRes.data
+    : Array.isArray(usersRes)
+      ? usersRes
+      : [];
 
   const roleMutation = useMutation({
     mutationFn: ({ id, newRole }) => adminApi.updateUserRole(id, newRole),
@@ -21,7 +27,7 @@ export default function UserManagementPage() {
   });
 
   const statusMutation = useMutation({
-    mutationFn: adminApi.toggleUserStatus,
+    mutationFn: ({ id, status }) => adminApi.toggleUserStatus(id, status),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
@@ -121,8 +127,14 @@ export default function UserManagementPage() {
                     </td>
                     <td className="py-3.5 px-5 text-right">
                       <button
-                        onClick={() => statusMutation.mutate(u._id)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-zinc-200 hover:bg-[#FAF6F0] dark:hover:bg-white/5"
+                        onClick={() =>
+                          statusMutation.mutate({
+                            id: u._id,
+                            status: u.status === 'active' ? 'suspended' : 'active',
+                          })
+                        }
+                        disabled={statusMutation.isPending}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-zinc-200 hover:bg-[#FAF6F0] dark:hover:bg-white/5 cursor-pointer"
                       >
                         <Ban className="w-3.5 h-3.5" />
                         {u.status === 'active' ? 'Suspend' : 'Activate'}

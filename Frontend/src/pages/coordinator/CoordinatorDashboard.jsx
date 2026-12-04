@@ -2,99 +2,78 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  TrendingUp,
   Briefcase,
   Users,
-  Building2,
   Plus,
-  Megaphone,
   ArrowRight,
   CheckCircle2,
 } from 'lucide-react';
 import { coordinatorApi } from '../../api/coordinator.api';
+import { DRIVE_STATUS_LABELS } from '../../lib/enums';
 import DriveFormModal from '../../components/coordinator/DriveFormModal';
-import AlertBroadcastModal from '../../components/coordinator/AlertBroadcastModal';
+import ComingSoonCard from '../../components/common/ComingSoonCard';
 
 const DRIVE_BADGE = {
-  Ongoing:
+  active:
     'bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30',
-  'Starting Tomorrow':
-    'bg-amber-50 text-[#D97706] border border-amber-200 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] dark:border-[#F59E0B]/30',
-  Upcoming:
+  planned:
     'bg-[#FDF6E2] text-[#D97706] border border-[#F8E2A5] dark:bg-[#F59E0B]/10 dark:text-[#F59E0B] dark:border-[#F59E0B]/20',
-  Evaluation:
-    'bg-amber-50 text-[#D97706] border border-amber-200 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] dark:border-[#F59E0B]/30',
-  Completed:
+  completed:
     'bg-[#F4F3F1] text-[#5C544E] border border-[#E5E3DF] dark:bg-white/10 dark:text-zinc-300 dark:border-white/10',
+  cancelled:
+    'bg-rose-50 text-[#B91C1C] border border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20',
 };
 
 export default function CoordinatorDashboard() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [driveModalOpen, setDriveModalOpen] = useState(false);
-  const [alertModalOpen, setAlertModalOpen] = useState(false);
 
-  const { data: stats } = useQuery({
-    queryKey: ['coordinator-stats'],
-    queryFn: coordinatorApi.getCoordinatorStats,
-  });
-
-  const { data: drives = [] } = useQuery({
+  const { data: drivesRes } = useQuery({
     queryKey: ['coordinator-drives'],
-    queryFn: () => coordinatorApi.getPlacementDrives(),
+    queryFn: () => coordinatorApi.getPlacementDrives({ limit: 20 }),
   });
 
-  const { data: companies = [] } = useQuery({
-    queryKey: ['coordinator-companies'],
-    queryFn: () => coordinatorApi.getCompanies(),
+  const { data: studentsRes } = useQuery({
+    queryKey: ['coordinator-students'],
+    queryFn: () => coordinatorApi.getCohortStudents({ limit: 50 }),
   });
 
-  const { data: analytics } = useQuery({
-    queryKey: ['coordinator-analytics'],
-    queryFn: coordinatorApi.getAnalyticsData,
-  });
+  const drives = Array.isArray(drivesRes?.data)
+    ? drivesRes.data
+    : Array.isArray(drivesRes)
+      ? drivesRes
+      : [];
+
+  const students = Array.isArray(studentsRes?.data)
+    ? studentsRes.data
+    : Array.isArray(studentsRes)
+      ? studentsRes
+      : [];
 
   const createDriveMutation = useMutation({
     mutationFn: coordinatorApi.createPlacementDrive,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['coordinator-drives'] });
-      queryClient.invalidateQueries({ queryKey: ['coordinator-stats'] });
       setDriveModalOpen(false);
     },
   });
 
-  const broadcastMutation = useMutation({
-    mutationFn: coordinatorApi.broadcastAlert,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['coordinator-alerts'] });
-      setAlertModalOpen(false);
-    },
-  });
+  const activeDrivesCount = drives.filter((d) => d.status === 'active' || d.status === 'planned').length;
+  const verifiedStudentsCount = students.filter((s) => s.verified || s.isVerified).length;
 
   const kpis = [
     {
-      label: 'PLACEMENT RATE',
-      value: `${stats?.placementRate ?? 0}%`,
-      sub: 'Class of 2026 placed',
-      icon: TrendingUp,
-    },
-    {
-      label: 'ACTIVE DRIVES',
-      value: stats?.activeDrives ?? 0,
-      sub: 'Ongoing & upcoming',
+      label: 'ACTIVE & PLANNED DRIVES',
+      value: activeDrivesCount,
+      sub: `${drives.length} total drives`,
       icon: Briefcase,
     },
     {
-      label: 'SHORTLISTED',
-      value: stats?.shortlistedCount ?? 0,
-      sub: 'In interview rounds',
+      label: 'COHORT STUDENTS',
+      value: studentsRes?.meta?.total ?? students.length,
+      sub: `${verifiedStudentsCount} verified`,
       icon: Users,
-    },
-    {
-      label: 'PARTNER COMPANIES',
-      value: stats?.partnerCompanies ?? 0,
-      sub: 'Verified recruiters',
-      icon: Building2,
     },
   ];
 
@@ -107,29 +86,20 @@ export default function CoordinatorDashboard() {
             Placement Cell Overview
           </h1>
           <p className="text-sm text-[#5C544E] dark:text-zinc-400 mt-1">
-            Monitor campus placement drives, student readiness, and recruiter schedules.
+            Monitor campus placement drives and student verification status.
           </p>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            onClick={() => setAlertModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-[#E5E1D8] bg-white text-[#1C1510] hover:bg-[#FAF6F0] dark:bg-[#111114] dark:border-white/10 dark:text-white dark:hover:bg-white/5 transition-colors"
-          >
-            <Megaphone className="w-4 h-4 text-[#C2410C] dark:text-[#22C55E]" />
-            Broadcast Alert
-          </button>
-          <button
-            onClick={() => setDriveModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            New Drive
-          </button>
-        </div>
+        <button
+          onClick={() => setDriveModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors shrink-0 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          New Drive
+        </button>
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
         {kpis.map((kpi) => {
           const Icon = kpi.icon;
           return (
@@ -152,97 +122,68 @@ export default function CoordinatorDashboard() {
         })}
       </div>
 
-      {/* Bento Grid */}
+      {/* Drives + Deferred Analytics */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 bg-white dark:bg-[#111114] border border-[#E5E1D8] dark:border-white/10 rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-[#1C1510] dark:text-white">
-              Active Placement Drives
+              Recent Placement Drives
             </h2>
             <button
               onClick={() => navigate('/coordinator/drives')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#C2410C] dark:text-[#22C55E] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] dark:text-[#22C55E] hover:underline cursor-pointer"
             >
-              All Drives <ArrowRight className="w-3.5 h-3.5" />
+              View All <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="divide-y divide-[#E5E1D8]/60 dark:divide-white/10">
-            {drives.slice(0, 4).map((drive) => (
-              <div key={drive._id} className="py-3.5 flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#1C1510] dark:text-white truncate">
-                    {drive.companyName} — {drive.title}
-                  </p>
-                  <p className="text-xs text-[#5C544E] dark:text-zinc-400 mt-0.5">
-                    {drive.phase} · {drive.registeredCount} registered · {drive.shortlistedCount} shortlisted
-                  </p>
-                </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 ${
-                    DRIVE_BADGE[drive.status] || DRIVE_BADGE.Completed
-                  }`}
-                >
-                  {drive.status}
-                </span>
-              </div>
-            ))}
-          </div>
+
+          {drives.length === 0 ? (
+            <p className="text-sm text-[#5C544E] dark:text-zinc-400">No placement drives scheduled yet.</p>
+          ) : (
+            <div className="divide-y divide-[#E5E1D8]/60 dark:divide-white/10">
+              {drives.slice(0, 5).map((drive) => {
+                const statusKey = String(drive.status || 'planned').toLowerCase();
+                return (
+                  <div key={drive._id || drive.id} className="py-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-[#1C1510] dark:text-white">{drive.title}</p>
+                      <p className="text-xs text-[#5C544E] dark:text-zinc-400">
+                        {drive.institution || drive.companyName || 'Campus Drive'}
+                      </p>
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${DRIVE_BADGE[statusKey] || DRIVE_BADGE.planned}`}>
+                      {DRIVE_STATUS_LABELS[statusKey] || drive.status}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        <div className="lg:col-span-5 bg-white dark:bg-[#111114] border border-[#E5E1D8] dark:border-white/10 rounded-2xl p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#1C1510] dark:text-white">
-              Cohort Readiness Funnel
-            </h2>
-            <button
-              onClick={() => navigate('/coordinator/analytics')}
-              className="text-xs font-medium text-[#C2410C] dark:text-[#22C55E] hover:underline"
-            >
-              Analytics
-            </button>
-          </div>
-          <div className="space-y-4">
-            {(analytics?.readinessFunnel || []).map((item) => (
-              <div key={item.label} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#1C1510] dark:text-zinc-200">{item.label}</span>
-                  <span className="font-semibold text-[#C2410C] dark:text-[#22C55E]">
-                    {item.pct}%
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-[#FAF6F0] dark:bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#C2410C] to-[#EA580C] dark:from-[#22C55E] dark:to-[#10B981]"
-                    style={{ width: `${item.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="pt-3 border-t border-[#E5E1D8]/60 dark:border-white/10 flex items-center justify-between text-xs text-[#5C544E] dark:text-zinc-400">
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#C2410C] dark:text-[#22C55E]" />
-              {stats?.resumesAuditedPct ?? 88}% resumes audited
+        <div className="lg:col-span-5 space-y-4">
+          <ComingSoonCard
+            title="Cohort Analytics & Broadcasts"
+            description="Coordinator-level cohort analytics and broadcast alerts are coming soon once backend endpoints are mounted."
+          />
+          <button
+            onClick={() => navigate('/coordinator/students')}
+            className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-[#111114] text-sm font-semibold text-[#1C1510] dark:text-white hover:bg-[#FAF6F0] dark:hover:bg-white/5 cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#C2410C] dark:text-[#22C55E]" />
+              Manage Student Verification & Status
             </span>
-            <span>Avg Mock: {stats?.avgMockInterviewScore ?? 78}%</span>
-          </div>
+            <ArrowRight className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
       <DriveFormModal
         open={driveModalOpen}
-        companies={companies}
         onClose={() => setDriveModalOpen(false)}
-        onSubmit={(payload) => createDriveMutation.mutate(payload)}
+        onSubmit={(payload) => createDriveMutation.mutateAsync(payload)}
         isPending={createDriveMutation.isPending}
-      />
-
-      <AlertBroadcastModal
-        open={alertModalOpen}
-        onClose={() => setAlertModalOpen(false)}
-        onSubmit={(payload) => broadcastMutation.mutate(payload)}
-        isPending={broadcastMutation.isPending}
       />
     </div>
   );

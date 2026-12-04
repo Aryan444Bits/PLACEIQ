@@ -9,110 +9,53 @@ import {
   Send,
   RotateCcw,
   X,
+  Loader2,
 } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '../lib/utils';
+import { studentServiceApi } from '../api/student.api';
+import { normalizeApiError } from '../lib/api';
+import FormError from '../components/common/FormError';
 
-const QUESTION_BANK = {
-  'Frontend Engineer': {
-    Technical: [
-      {
-        q: 'Explain how React reconciliation and keys work when rendering dynamic lists.',
-        keywords: ['virtual dom', 'diff', 'key', 're-render', 'identity', 'fiber'],
-        ideal: 'React uses keys to match elements across renders during Fiber reconciliation, avoiding unnecessary DOM mutations and preserving component state.',
-      },
-      {
-        q: 'How would you optimize a slow-rendering dashboard with frequent WebSocket updates?',
-        keywords: ['memo', 'usememo', 'debounce', 'throttle', 'virtual', 'batch'],
-        ideal: 'Batch incoming socket events, memoize expensive child subtrees with React.memo/useMemo, and virtualize long lists.',
-      },
-      {
-        q: 'What is the difference between CSS Grid and Flexbox, and when do you choose each?',
-        keywords: ['1d', '2d', 'row', 'column', 'layout', 'grid', 'flex'],
-        ideal: 'Flexbox excels at 1-dimensional alignment (row or column), while CSS Grid handles 2-dimensional layouts with explicit tracks.',
-      },
-    ],
-    Behavioral: [
-      {
-        q: 'Tell me about a time you resolved a tricky UI performance or accessibility bug.',
-        keywords: ['lighthouse', 'aria', 'profile', 'measure', 'impact', 'fix'],
-        ideal: 'Structure with STAR: describe the bottleneck, profiling tool used, accessibility/perf fix, and measurable improvement.',
-      },
-      {
-        q: 'How do you handle disagreements with a designer or backend engineer on API contracts?',
-        keywords: ['tradeoff', 'collaborate', 'user', 'prototype', 'compromise', 'data'],
-        ideal: 'Focus on user impact, propose concrete tradeoffs, and align on a shared contract early.',
-      },
-    ],
-  },
-  'Full Stack Developer': {
-    Technical: [
-      {
-        q: 'How do you design idempotent REST APIs for payment or job application submissions?',
-        keywords: ['idempotency', 'key', 'unique', 'retry', 'status', 'transaction'],
-        ideal: 'Require a client-generated Idempotency-Key header stored in Redis/DB within a transaction so retries return the original response.',
-      },
-      {
-        q: 'Explain JWT access vs refresh token rotation and how you prevent XSS token theft.',
-        keywords: ['httponly', 'cookie', 'short', 'refresh', 'rotate', 'xss'],
-        ideal: 'Keep access tokens short-lived, store refresh tokens in HttpOnly Secure SameSite cookies, and rotate refresh tokens on use.',
-      },
-      {
-        q: 'When would you add a database index, and what are the write tradeoffs?',
-        keywords: ['b-tree', 'query', 'read', 'write', 'insert', 'cardinality'],
-        ideal: 'Index high-cardinality filter/join columns to speed up reads, balancing against slower writes and extra storage.',
-      },
-    ],
-    Behavioral: [
-      {
-        q: 'Describe a feature you owned end-to-end from database schema to production deployment.',
-        keywords: ['schema', 'api', 'frontend', 'test', 'deploy', 'monitor'],
-        ideal: 'Walk through schema design, API validation, frontend integration, testing, and post-launch monitoring.',
-      },
-      {
-        q: 'Tell me about a production incident you debugged under time pressure.',
-        keywords: ['logs', 'rollback', 'root cause', 'postmortem', 'fix'],
-        ideal: 'Highlight calm triage, log/metric inspection, mitigation/rollback, and preventive postmortem action items.',
-      },
-    ],
-  },
-  'Backend Engineer': {
-    Technical: [
-      {
-        q: 'How do you implement rate limiting for a public API gateway?',
-        keywords: ['token bucket', 'sliding window', 'redis', '429', 'distributed'],
-        ideal: 'Use Redis atomic counters with a sliding window or token bucket algorithm and return HTTP 429 with Retry-After.',
-      },
-      {
-        q: 'Explain database connection pooling and why exhausting connections crashes services.',
-        keywords: ['pool', 'timeout', 'concurrency', 'reuse', 'queue', 'latency'],
-        ideal: 'Pools reuse TCP/auth handshakes, bound max concurrent DB connections, and prevent memory/CPU exhaustion under traffic spikes.',
-      },
-    ],
-    Behavioral: [
-      {
-        q: 'How do you prioritize technical debt versus shipping new product features?',
-        keywords: ['risk', 'velocity', 'impact', 'incremental', 'stakeholder'],
-        ideal: 'Quantify reliability/velocity risk, bundle small refactors with feature work, and align with stakeholders on larger paydowns.',
-      },
-    ],
-  },
-};
+const TARGET_ROLES = [
+  'Frontend Engineer',
+  'Full Stack Developer',
+  'Backend Engineer',
+  'Software Engineer',
+  'Data Engineer',
+];
 
-const INITIAL_SESSIONS = [
-  { role: 'Frontend Engineer', date: '2 days ago', score: 78, type: 'Technical' },
-  { role: 'Full Stack Developer', date: '5 days ago', score: 82, type: 'Behavioral' },
+const INTERVIEW_TYPES = [
+  { label: 'Technical', value: 'technical' },
+  { label: 'Behavioral', value: 'behavioral' },
 ];
 
 export default function MockInterviewPage() {
-  const [pastSessions, setPastSessions] = useState(INITIAL_SESSIONS);
+  const qc = useQueryClient();
   const [stage, setStage] = useState('idle'); // 'idle' | 'setup' | 'active' | 'summary'
-  const [role, setRole] = useState('Frontend Engineer');
-  const [interviewType, setInterviewType] = useState('Technical');
+  const [targetRole, setTargetRole] = useState('Frontend Engineer');
+  const [interviewType, setInterviewType] = useState('technical');
+  const [difficulty, setDifficulty] = useState('medium');
+  const [activeSessionId, setActiveSessionId] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answer, setAnswer] = useState('');
-  const [responses, setResponses] = useState([]);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [report, setReport] = useState(null);
+  const [actionError, setActionError] = useState(null);
+
+  const { data: historyRes, isLoading: historyLoading } = useQuery({
+    queryKey: ['interviews-history'],
+    queryFn: () => studentServiceApi.getInterviewHistory({ page: 1, limit: 20 }),
+  });
+
+  const pastSessions = Array.isArray(historyRes?.data)
+    ? historyRes.data
+    : Array.isArray(historyRes?.interviews)
+      ? historyRes.interviews
+      : Array.isArray(historyRes)
+        ? historyRes
+        : [];
 
   useEffect(() => {
     if (stage !== 'active') return;
@@ -120,66 +63,115 @@ export default function MockInterviewPage() {
     return () => clearInterval(timer);
   }, [stage]);
 
-  const startSession = () => {
-    const bank =
-      QUESTION_BANK[role]?.[interviewType] ||
-      QUESTION_BANK['Frontend Engineer'].Technical;
-    setQuestions(bank);
-    setCurrentIdx(0);
-    setAnswer('');
-    setResponses([]);
-    setElapsedSec(0);
-    setStage('active');
-  };
+  const createMutation = useMutation({
+    mutationFn: () =>
+      studentServiceApi.createInterview({
+        targetRole,
+        role: targetRole,
+        type: interviewType,
+        difficulty,
+      }),
+    onSuccess: async (res) => {
+      setActionError(null);
+      const session = res?.interview ?? res;
+      const sessionId = String(session?._id || session?.id || '');
+      let sessionQuestions = session?.questions || [];
+      if (sessionId && sessionQuestions.length === 0) {
+        const detail = await studentServiceApi.getInterviewById(sessionId);
+        const detailObj = detail?.interview ?? detail;
+        sessionQuestions = detailObj?.questions || [];
+      }
+      setActiveSessionId(sessionId);
+      setQuestions(sessionQuestions);
+      setCurrentIdx(0);
+      setAnswer('');
+      setElapsedSec(0);
+      setReport(null);
+      setStage('active');
+      qc.invalidateQueries({ queryKey: ['interviews-history'] });
+    },
+    onError: (err) => setActionError(err.normalized || normalizeApiError(err)),
+  });
 
-  const evaluateAnswer = (text, qObj) => {
-    const lower = text.toLowerCase();
-    const hits = qObj.keywords.filter((kw) => lower.includes(kw));
-    const lengthBonus = Math.min(25, Math.floor(text.trim().split(/\s+/).length * 1.2));
-    const keywordScore = Math.round((hits.length / Math.max(1, qObj.keywords.length)) * 60);
-    const score = Math.min(98, Math.max(58, 30 + lengthBonus + keywordScore));
-    const feedback =
-      hits.length >= 2
-        ? `Strong coverage of key concepts (${hits.slice(0, 3).join(', ')}). Consider adding concrete production metrics.`
-        : `Good start. Try mentioning concepts like ${qObj.keywords.slice(0, 3).join(', ')} for a sharper answer.`;
-    return { score, feedback, ideal: qObj.ideal };
-  };
+  const submitAnswerMutation = useMutation({
+    mutationFn: async ({ questionId, answerText }) => {
+      await studentServiceApi.submitInterviewAnswer(activeSessionId, {
+        questionId,
+        questionIndex: currentIdx,
+        answer: answerText,
+      });
+      if (currentIdx + 1 >= questions.length) {
+        try {
+          await studentServiceApi.completeInterview(activeSessionId);
+        } catch {
+          // Some backends auto-complete on final answer
+        }
+        const rep = await studentServiceApi.getInterviewReport(activeSessionId);
+        return { finished: true, report: rep?.report ?? rep };
+      }
+      return { finished: false };
+    },
+    onSuccess: (res) => {
+      setActionError(null);
+      setAnswer('');
+      if (res.finished) {
+        setReport(res.report);
+        setStage('summary');
+        qc.invalidateQueries({ queryKey: ['interviews-history'] });
+      } else {
+        setCurrentIdx((i) => i + 1);
+      }
+    },
+    onError: (err) => setActionError(err.normalized || normalizeApiError(err)),
+  });
+
+  const loadReportMutation = useMutation({
+    mutationFn: async (session) => {
+      const id = String(session._id || session.id);
+      const rep = await studentServiceApi.getInterviewReport(id);
+      return { session, report: rep?.report ?? rep };
+    },
+    onSuccess: ({ session, report: rep }) => {
+      setActionError(null);
+      setTargetRole(session.targetRole || session.role || 'Mock Interview');
+      setInterviewType(session.type || 'technical');
+      setReport(rep);
+      setStage('summary');
+    },
+    onError: (err) => setActionError(err.normalized || normalizeApiError(err)),
+  });
 
   const handleSubmitAnswer = (e) => {
     e.preventDefault();
-    if (!answer.trim()) return;
+    if (!answer.trim() || !questions[currentIdx]) return;
     const currentQ = questions[currentIdx];
-    const evalResult = evaluateAnswer(answer, currentQ);
-    const nextResponses = [
-      ...responses,
-      { question: currentQ.q, answer: answer.trim(), ...evalResult },
-    ];
-    setResponses(nextResponses);
-    setAnswer('');
-
-    if (currentIdx + 1 < questions.length) {
-      setCurrentIdx((i) => i + 1);
-    } else {
-      const avg = Math.round(
-        nextResponses.reduce((acc, r) => acc + r.score, 0) / nextResponses.length
-      );
-      setPastSessions((prev) => [
-        { role, date: 'Just now', score: avg, type: interviewType },
-        ...prev,
-      ]);
-      setStage('summary');
-    }
+    submitAnswerMutation.mutate({
+      questionId: currentQ._id || currentQ.id,
+      answerText: answer.trim(),
+    });
   };
 
-  const avgScore = pastSessions.length
-    ? Math.round(pastSessions.reduce((acc, s) => acc + s.score, 0) / pastSessions.length)
-    : 80;
+  const scoredSessions = pastSessions.filter((s) => typeof (s.overallScore ?? s.score) === 'number');
+  const avgScore = scoredSessions.length
+    ? Math.round(
+        scoredSessions.reduce((acc, s) => acc + (s.overallScore ?? s.score ?? 0), 0) /
+          scoredSessions.length
+      )
+    : 0;
 
   const formatTime = (sec) => {
     const m = String(Math.floor(sec / 60)).padStart(2, '0');
     const s = String(sec % 60).padStart(2, '0');
     return `${m}:${s}`;
   };
+
+  const reportItems =
+    report?.questionFeedback ||
+    report?.questions ||
+    report?.responses ||
+    report?.evaluations ||
+    [];
+  const overallReportScore = report?.overallScore ?? report?.score ?? null;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -195,7 +187,10 @@ export default function MockInterviewPage() {
         </div>
         {stage !== 'idle' && (
           <button
-            onClick={() => setStage('idle')}
+            onClick={() => {
+              setStage('idle');
+              setActionError(null);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-[#111114] text-[#5C544E] dark:text-zinc-300 hover:bg-[#FAF6F0] dark:hover:bg-white/5 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -203,6 +198,8 @@ export default function MockInterviewPage() {
           </button>
         )}
       </div>
+
+      {actionError && <FormError error={actionError} />}
 
       {/* Idle Hero Spotlight Card */}
       {stage === 'idle' && (
@@ -239,17 +236,17 @@ export default function MockInterviewPage() {
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-medium text-[#5C544E] dark:text-zinc-400 mb-1.5">
                 Target Role
               </label>
               <select
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
+                value={targetRole}
+                onChange={(e) => setTargetRole(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white focus:outline-none focus:border-[#C2410C]"
               >
-                {Object.keys(QUESTION_BANK).map((r) => (
+                {TARGET_ROLES.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
@@ -261,22 +258,36 @@ export default function MockInterviewPage() {
                 Interview Focus
               </label>
               <div className="grid grid-cols-2 gap-2">
-                {['Technical', 'Behavioral'].map((t) => (
+                {INTERVIEW_TYPES.map((t) => (
                   <button
-                    key={t}
+                    key={t.value}
                     type="button"
-                    onClick={() => setInterviewType(t)}
+                    onClick={() => setInterviewType(t.value)}
                     className={cn(
                       'py-2.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer',
-                      interviewType === t
+                      interviewType === t.value
                         ? 'bg-[#FFF0E6] text-[#C2410C] border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30'
                         : 'bg-[#FAF6F0] text-[#5C544E] border-[#E5E1D8] dark:bg-[#16161A] dark:text-zinc-400 dark:border-white/10'
                     )}
                   >
-                    {t}
+                    {t.label}
                   </button>
                 ))}
               </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#5C544E] dark:text-zinc-400 mb-1.5">
+                Difficulty
+              </label>
+              <select
+                value={difficulty}
+                onChange={(e) => setDifficulty(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white focus:outline-none focus:border-[#C2410C]"
+              >
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
             </div>
           </div>
 
@@ -290,10 +301,16 @@ export default function MockInterviewPage() {
             </button>
             <button
               type="button"
-              onClick={startSession}
-              className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors inline-flex items-center gap-2 cursor-pointer"
+              onClick={() => createMutation.mutate()}
+              disabled={createMutation.isPending}
+              className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
-              Begin Session <ArrowRight className="w-4 h-4" />
+              {createMutation.isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ArrowRight className="w-4 h-4" />
+              )}
+              Begin Session
             </button>
           </div>
         </div>
@@ -305,7 +322,7 @@ export default function MockInterviewPage() {
           <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E5E1D8]/60 dark:border-white/10">
             <div>
               <span className="text-xs font-semibold uppercase tracking-wider text-[#C2410C] dark:text-[#22C55E]">
-                {role} · {interviewType}
+                {targetRole} · {interviewType}
               </span>
               <p className="text-xs text-[#5C544E] dark:text-zinc-400 mt-0.5">
                 Question {currentIdx + 1} of {questions.length}
@@ -319,7 +336,7 @@ export default function MockInterviewPage() {
 
           <div className="p-4 rounded-xl bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10">
             <p className="text-base font-semibold text-[#1C1510] dark:text-white leading-relaxed">
-              {questions[currentIdx].q}
+              {questions[currentIdx].question || questions[currentIdx].prompt || questions[currentIdx].q}
             </p>
           </div>
 
@@ -337,10 +354,14 @@ export default function MockInterviewPage() {
               </span>
               <button
                 type="submit"
-                disabled={!answer.trim()}
+                disabled={!answer.trim() || submitAnswerMutation.isPending}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-[#C2410C] hover:bg-[#A83204] disabled:opacity-50 text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors cursor-pointer"
               >
-                <Send className="w-4 h-4" />
+                {submitAnswerMutation.isPending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
                 {currentIdx + 1 < questions.length ? 'Submit & Next' : 'Finish & Score'}
               </button>
             </div>
@@ -348,7 +369,7 @@ export default function MockInterviewPage() {
         </div>
       )}
 
-      {/* Session Summary */}
+      {/* Session Summary / Persisted Report */}
       {stage === 'summary' && (
         <div className="rounded-2xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-[#111114] p-6 shadow-sm space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E5E1D8]/60 dark:border-white/10">
@@ -356,10 +377,12 @@ export default function MockInterviewPage() {
               <CheckCircle2 className="w-7 h-7 text-[#C2410C] dark:text-[#22C55E]" />
               <div>
                 <h3 className="text-lg font-bold text-[#1C1510] dark:text-white">
-                  Session Complete — {role}
+                  Session Report — {targetRole}
+                  {overallReportScore !== null ? ` (${overallReportScore}/100)` : ''}
                 </h3>
-                <p className="text-xs text-[#5C544E] dark:text-zinc-400">
-                  Completed in {formatTime(elapsedSec)} · {interviewType} Round
+                <p className="text-xs text-[#5C544E] dark:text-zinc-400 capitalize">
+                  {elapsedSec > 0 ? `Completed in ${formatTime(elapsedSec)} · ` : ''}
+                  {interviewType} Round
                 </p>
               </div>
             </div>
@@ -372,24 +395,34 @@ export default function MockInterviewPage() {
             </button>
           </div>
 
+          {report?.summary && (
+            <p className="text-sm text-[#1C1510] dark:text-zinc-200">{report.summary}</p>
+          )}
+
           <div className="space-y-4">
-            {responses.map((res, idx) => (
+            {reportItems.map((res, idx) => (
               <div
-                key={idx}
+                key={res._id || idx}
                 className="p-4 rounded-xl border border-[#E5E1D8] dark:border-white/10 bg-[#FAF6F0]/60 dark:bg-[#16161A] space-y-2"
               >
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-sm font-semibold text-[#1C1510] dark:text-white">
-                    Q{idx + 1}. {res.question}
+                    Q{idx + 1}. {res.question || res.prompt}
                   </p>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30 shrink-0">
-                    {res.score}/100
-                  </span>
+                  {res.score !== undefined && (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30 shrink-0">
+                      {res.score}/100
+                    </span>
+                  )}
                 </div>
-                <p className="text-xs text-[#5C544E] dark:text-zinc-300">{res.feedback}</p>
-                <p className="text-xs text-[#1C1510] dark:text-zinc-200 bg-white dark:bg-white/5 p-2.5 rounded-lg border border-[#E5E1D8]/70 dark:border-white/10">
-                  <strong>Model Takeaway:</strong> {res.ideal}
-                </p>
+                {res.feedback && (
+                  <p className="text-xs text-[#5C544E] dark:text-zinc-300">{res.feedback}</p>
+                )}
+                {(res.idealAnswer || res.ideal) && (
+                  <p className="text-xs text-[#1C1510] dark:text-zinc-200 bg-white dark:bg-white/5 p-2.5 rounded-lg border border-[#E5E1D8]/70 dark:border-white/10">
+                    <strong>Model Takeaway:</strong> {res.idealAnswer || res.ideal}
+                  </p>
+                )}
               </div>
             ))}
           </div>
@@ -399,9 +432,9 @@ export default function MockInterviewPage() {
       {/* Stats Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
         {[
-          { label: 'Sessions Done', value: String(pastSessions.length + 5) },
+          { label: 'Sessions Done', value: String(pastSessions.length) },
           { label: 'Avg. Score', value: `${avgScore}/100` },
-          { label: 'Top Percentile', value: '15%' },
+          { label: 'Evaluated', value: String(scoredSessions.length) },
         ].map(({ label, value }) => (
           <div
             key={label}
@@ -419,36 +452,57 @@ export default function MockInterviewPage() {
       <div className="rounded-2xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-[#111114] p-6 shadow-sm space-y-4">
         <h3 className="text-lg font-semibold text-[#1C1510] dark:text-white">Past Sessions</h3>
 
-        <div className="space-y-3">
-          {pastSessions.map((s, idx) => (
-            <div
-              key={`${s.role}-${s.date}-${idx}`}
-              className="p-4 rounded-xl border border-[#E5E1D8] dark:border-white/10 bg-[#FAF6F0]/60 dark:bg-white/5 flex items-center justify-between hover:bg-[#FAF6F0] dark:hover:bg-white/10 transition gap-4"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#FDF3EB] dark:bg-[#22C55E]/10 flex items-center justify-center shrink-0">
-                  <MonitorPlay className="w-5 h-5 text-[#C2410C] dark:text-[#22C55E]" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#1C1510] dark:text-white truncate">
-                    {s.role}
-                  </p>
-                  <p className="text-xs text-[#5C544E] dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
-                    <Clock className="w-3.5 h-3.5 text-[#5C544E]" />
-                    <span>{s.date}</span>
-                    <span>•</span>
-                    <span>{s.type}</span>
-                  </p>
-                </div>
-              </div>
+        {historyLoading ? (
+          <div className="flex items-center gap-2 text-sm text-[#5C544E] dark:text-slate-400">
+            <Loader2 className="w-4 h-4 animate-spin text-[#C2410C]" />
+            Loading interview history...
+          </div>
+        ) : pastSessions.length === 0 ? (
+          <p className="text-sm text-[#5C544E] dark:text-slate-400">
+            No mock interview sessions completed yet.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {pastSessions.map((s) => {
+              const id = String(s._id || s.id);
+              const scoreVal = s.overallScore ?? s.score;
+              const dateLabel = s.createdAt
+                ? new Date(s.createdAt).toLocaleDateString()
+                : s.date || 'Recent';
+              return (
+                <button
+                  type="button"
+                  key={id}
+                  onClick={() => loadReportMutation.mutate(s)}
+                  disabled={loadReportMutation.isPending}
+                  className="w-full text-left p-4 rounded-xl border border-[#E5E1D8] dark:border-white/10 bg-[#FAF6F0]/60 dark:bg-white/5 flex items-center justify-between hover:bg-[#FAF6F0] dark:hover:bg-white/10 transition gap-4 cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#FDF3EB] dark:bg-[#22C55E]/10 flex items-center justify-center shrink-0">
+                      <MonitorPlay className="w-5 h-5 text-[#C2410C] dark:text-[#22C55E]" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#1C1510] dark:text-white truncate">
+                        {s.targetRole || s.role || 'Mock Interview'}
+                      </p>
+                      <p className="text-xs text-[#5C544E] dark:text-slate-400 flex items-center gap-1.5 mt-0.5 capitalize">
+                        <Clock className="w-3.5 h-3.5 text-[#5C544E]" />
+                        <span>{dateLabel}</span>
+                        <span>•</span>
+                        <span>{s.type || 'technical'}</span>
+                      </p>
+                    </div>
+                  </div>
 
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-[#FEF6E9] text-[#D97706] border border-[#F9E1B8] dark:bg-[#F59E0B]/10 dark:text-[#F59E0B] dark:border-transparent font-mono shrink-0">
-                <Star className="w-3.5 h-3.5 fill-[#D97706] text-[#D97706] dark:fill-[#F59E0B] dark:text-[#F59E0B]" />
-                {s.score}/100
-              </span>
-            </div>
-          ))}
-        </div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-[#FEF6E9] text-[#D97706] border border-[#F9E1B8] dark:bg-[#F59E0B]/10 dark:text-[#F59E0B] dark:border-transparent font-mono shrink-0">
+                    <Star className="w-3.5 h-3.5 fill-[#D97706] text-[#D97706] dark:fill-[#F59E0B] dark:text-[#F59E0B]" />
+                    {scoreVal !== undefined ? `${scoreVal}/100` : s.status || 'View'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

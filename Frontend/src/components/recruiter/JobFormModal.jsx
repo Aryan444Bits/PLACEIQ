@@ -1,11 +1,35 @@
 import { useState, useEffect } from 'react';
 import { X, Plus } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { toISOWithOffset } from '../../lib/date';
+import { JOB_STATUS } from '../../lib/enums';
+import api, { apiRequest, normalizeApiError } from '../../lib/api';
+import CompanySelect, { isValidObjectId } from '../common/CompanySelect';
+import FormError from '../common/FormError';
 
 const BRANCHES = ['CSE', 'IT', 'ECE', 'EEE', 'ME', 'CE'];
 
-export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPending }) {
+function toDateInputValue(isoOrDate) {
+  if (!isoOrDate) return '2026-12-30';
+  const str = String(isoOrDate);
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? '2026-12-30' : d.toISOString().slice(0, 10);
+}
+
+export default function JobFormModal({
+  open,
+  initialJob,
+  onClose,
+  onSubmit,
+  onPublish,
+  onCloseJob,
+  isPending,
+  error: externalError = null,
+}) {
   const [form, setForm] = useState({
+    companyId: '',
+    driveId: '',
     title: '',
     jobType: 'full_time',
     workplaceType: 'hybrid',
@@ -18,29 +42,38 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
     minCgpa: '7.5',
     allowedBranches: ['CSE', 'IT'],
     requiredSkills: ['React', 'Node.js'],
-    status: 'published',
   });
   const [skillInput, setSkillInput] = useState('');
+  const [localError, setLocalError] = useState(null);
+  const [statusPending, setStatusPending] = useState(false);
 
   useEffect(() => {
+    setLocalError(null);
     if (initialJob) {
+      const rawCompanyId =
+        typeof initialJob.companyId === 'object'
+          ? initialJob.companyId?._id || initialJob.companyId?.id
+          : initialJob.companyId || initialJob.company?._id || initialJob.company?.id || '';
       setForm({
+        companyId: isValidObjectId(String(rawCompanyId)) ? String(rawCompanyId) : '',
+        driveId: initialJob.driveId ? String(initialJob.driveId) : '',
         title: initialJob.title || '',
-        jobType: initialJob.jobType || 'full_time',
-        workplaceType: initialJob.workplaceType || 'hybrid',
+        jobType: String(initialJob.jobType || 'full_time').toLowerCase(),
+        workplaceType: String(initialJob.workplaceType || 'hybrid').toLowerCase(),
         location: initialJob.location || '',
         salaryMin: initialJob.salaryRange?.min ?? '',
         salaryMax: initialJob.salaryRange?.max ?? '',
         currency: initialJob.salaryRange?.currency || 'LPA',
-        deadline: initialJob.deadline || '2026-12-30',
+        deadline: toDateInputValue(initialJob.deadline),
         description: initialJob.description || '',
         minCgpa: String(initialJob.eligibilityCriteria?.minCgpa ?? 7.0),
         allowedBranches: initialJob.eligibilityCriteria?.allowedBranches || ['CSE', 'IT'],
         requiredSkills: initialJob.requiredSkills || [],
-        status: initialJob.status || 'published',
       });
     } else {
       setForm({
+        companyId: '',
+        driveId: '',
         title: '',
         jobType: 'full_time',
         workplaceType: 'hybrid',
@@ -53,7 +86,6 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
         minCgpa: '7.5',
         allowedBranches: ['CSE', 'IT', 'ECE'],
         requiredSkills: ['React', 'TypeScript'],
-        status: 'published',
       });
     }
   }, [initialJob, open]);
@@ -83,21 +115,63 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleStatusAction = async (action) => {
+    const jobId = initialJob?._id || initialJob?.id;
+    if (!jobId) return;
+    setLocalError(null);
+    setStatusPending(true);
+    try {
+      if (action === 'publish') {
+        if (onPublish) {
+          await onPublish(jobId);
+        } else {
+          await apiRequest(api.patch(`/jobs/${jobId}/publish`));
+        }
+      } else {
+        if (onCloseJob) {
+          await onCloseJob(jobId);
+        } else {
+          await apiRequest(api.patch(`/jobs/${jobId}/close`));
+        }
+      }
+      onClose?.();
+    } catch (err) {
+      setLocalError(err.normalized || normalizeApiError(err));
+    } finally {
+      setStatusPending(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.title.trim()) return;
-    onSubmit({
+    const fieldErrors = {};
+    if (!form.title.trim()) fieldErrors.title = 'Job title is required.';
+    if (!form.companyId && !form.driveId.trim()) {
+      fieldErrors.companyId = 'Select a company or provide a valid Drive ID.';
+    }
+    const deadlineIso = toISOWithOffset(form.deadline);
+    if (!deadlineIso) {
+      fieldErrors.deadline = 'Valid application deadline is required.';
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      setLocalError({ message: 'Please fix the highlighted fields.', fieldErrors });
+      return;
+    }
+
+    setLocalError(null);
+
+    const payload = {
       title: form.title.trim(),
-      jobType: form.jobType,
-      workplaceType: form.workplaceType,
+      jobType: String(form.jobType).toLowerCase(),
+      workplaceType: String(form.workplaceType).toLowerCase(),
       location: form.location.trim() || 'Remote',
       salaryRange: {
         min: Number(form.salaryMin) || 0,
         max: Number(form.salaryMax) || 0,
         currency: form.currency,
-        period: form.currency === 'LPA' ? 'year' : 'month',
       },
-      deadline: form.deadline,
+      deadline: deadlineIso,
       description: form.description.trim() || 'Campus recruitment role.',
       eligibilityCriteria: {
         minCgpa: parseFloat(form.minCgpa) || 0,
@@ -105,9 +179,23 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
         allowedBatches: [2026, 2027],
       },
       requiredSkills: form.requiredSkills.length ? form.requiredSkills : ['Problem Solving'],
-      status: form.status,
-    });
+    };
+
+    if (isValidObjectId(form.companyId)) {
+      payload.companyId = form.companyId;
+    }
+    if (isValidObjectId(form.driveId.trim())) {
+      payload.driveId = form.driveId.trim();
+    }
+
+    try {
+      await onSubmit(payload);
+    } catch (err) {
+      setLocalError(err.normalized || normalizeApiError(err));
+    }
   };
+
+  const activeError = localError || (externalError ? normalizeApiError(externalError) : null);
 
   const inputClass =
     'w-full rounded-xl border border-[#E5E1D8] dark:border-white/10 bg-[#FAF6F0] dark:bg-[#141518] px-3.5 py-2.5 text-sm text-[#1C1510] dark:text-white placeholder:text-[#5C544E]/60 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#C2410C] focus:ring-2 focus:ring-[#C2410C]/15 dark:focus:ring-[#22C55E]/40';
@@ -132,6 +220,8 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
           </button>
         </div>
 
+        <FormError error={activeError} />
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
@@ -146,6 +236,30 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
                 className={inputClass}
               />
+              <FormError error={activeError} field="title" />
+            </div>
+
+            <CompanySelect
+              value={form.companyId}
+              onChange={(companyId) => setForm({ ...form, companyId })}
+              required={!form.driveId.trim()}
+              error={activeError}
+              field="companyId"
+              className={inputClass}
+            />
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
+                Drive ID (optional)
+              </label>
+              <input
+                type="text"
+                placeholder="24-char ObjectId"
+                value={form.driveId}
+                onChange={(e) => setForm({ ...form, driveId: e.target.value })}
+                className={inputClass}
+              />
+              <FormError error={activeError} field="driveId" />
             </div>
 
             <div>
@@ -161,6 +275,7 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
                 <option value="internship">Internship</option>
                 <option value="contract">Contract</option>
               </select>
+              <FormError error={activeError} field="jobType" />
             </div>
 
             <div>
@@ -176,6 +291,7 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
                 <option value="on_site">On-Site</option>
                 <option value="remote">Remote</option>
               </select>
+              <FormError error={activeError} field="workplaceType" />
             </div>
 
             <div>
@@ -189,6 +305,7 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
                 onChange={(e) => setForm({ ...form, location: e.target.value })}
                 className={inputClass}
               />
+              <FormError error={activeError} field="location" />
             </div>
 
             <div>
@@ -201,6 +318,7 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
                 onChange={(e) => setForm({ ...form, deadline: e.target.value })}
                 className={inputClass}
               />
+              <FormError error={activeError} field="deadline" />
             </div>
 
             <div className="grid grid-cols-3 gap-2">
@@ -236,7 +354,7 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
                   className={inputClass}
                 >
                   <option value="LPA">LPA</option>
-                  <option value="INR">INR/mo</option>
+                  <option value="INR">INR</option>
                 </select>
               </div>
             </div>
@@ -339,23 +457,53 @@ export default function JobFormModal({ open, initialJob, onClose, onSubmit, isPe
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className={inputClass}
             />
+            <FormError error={activeError} field="description" />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-white/[0.06]">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-sm font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/5 transition cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isPending}
-              className="px-5 py-2.5 rounded-xl bg-[#C2410C] hover:bg-[#A83204] focus:ring-2 focus:ring-[#C2410C]/20 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 text-white text-sm font-semibold transition shadow-sm cursor-pointer disabled:opacity-50"
-            >
-              {isPending ? 'Saving...' : initialJob ? 'Save Changes' : 'Publish Job'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-white/[0.06]">
+            {initialJob ? (
+              <div className="flex items-center gap-2">
+                {initialJob.status !== JOB_STATUS.PUBLISHED && (
+                  <button
+                    type="button"
+                    disabled={statusPending}
+                    onClick={() => handleStatusAction('publish')}
+                    className="px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 cursor-pointer disabled:opacity-50"
+                  >
+                    Publish Job
+                  </button>
+                )}
+                {initialJob.status !== JOB_STATUS.CLOSED && (
+                  <button
+                    type="button"
+                    disabled={statusPending}
+                    onClick={() => handleStatusAction('close')}
+                    className="px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer disabled:opacity-50"
+                  >
+                    Close Job
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-sm font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/5 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isPending}
+                className="px-5 py-2.5 rounded-xl bg-[#C2410C] hover:bg-[#A83204] focus:ring-2 focus:ring-[#C2410C]/20 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 text-white text-sm font-semibold transition shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                {isPending ? 'Saving...' : initialJob ? 'Save Changes' : 'Create Job'}
+              </button>
+            </div>
           </div>
         </form>
       </div>

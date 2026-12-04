@@ -37,29 +37,19 @@ const recruiterNavItems = [
   { to: '/recruiter/dashboard', icon: LayoutDashboard, label: 'Overview' },
   { to: '/recruiter/jobs', icon: Briefcase, label: 'Job Postings' },
   { to: '/recruiter/applicants', icon: Users, label: 'Applicant Pipeline' },
-  { to: '/recruiter/interviews', icon: CalendarClock, label: 'Interviews' },
-  { to: '/recruiter/hires', icon: Award, label: 'Hires List' },
-  { to: '/recruiter/settings', icon: Settings, label: 'Settings' },
 ];
 
 const coordinatorNavItems = [
   { to: '/coordinator/dashboard', icon: LayoutDashboard, label: 'Overview' },
-  { to: '/coordinator/companies', icon: Building2, label: 'Companies' },
   { to: '/coordinator/drives', icon: Trophy, label: 'Placement Drives' },
-  { to: '/coordinator/analytics', icon: BarChart3, label: 'Cohort Analytics' },
   { to: '/coordinator/students', icon: Users, label: 'Student Access' },
   { to: '/coordinator/challenges', icon: Code2, label: 'Coding Challenges' },
-  { to: '/coordinator/alerts', icon: Bell, label: 'Alerts' },
 ];
 
 const adminNavItems = [
   { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Overview' },
   { to: '/admin/users', icon: Users, label: 'User Management' },
-  { to: '/admin/approvals', icon: ShieldCheck, label: 'Role Approvals' },
   { to: '/admin/problems', icon: Code2, label: 'Problem Bank' },
-  { to: '/admin/health', icon: Activity, label: 'System Health' },
-  { to: '/admin/logs', icon: ScrollText, label: 'Audit Logs' },
-  { to: '/admin/settings', icon: Settings, label: 'Settings' },
 ];
 
 export default function Sidebar({ open, onClose }) {

@@ -1,59 +1,78 @@
 import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { toISOWithOffset } from '../../lib/date';
+import { DRIVE_STATUS, DRIVE_STATUS_TO_VALUE, toBackendEnum } from '../../lib/enums';
+import { normalizeApiError } from '../../lib/api';
+import CompanySelect, { isValidObjectId } from '../common/CompanySelect';
+import FormError from '../common/FormError';
 
 const BRANCHES = ['CSE', 'IT', 'ECE', 'EEE', 'ME', 'CE'];
 
-export default function DriveFormModal({ open, initialDrive, companies = [], onClose, onSubmit, isPending }) {
+function toDateTimeLocalValue(isoOrDate, fallback) {
+  if (!isoOrDate) return fallback;
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return fallback;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export default function DriveFormModal({
+  open,
+  initialDrive,
+  onClose,
+  onSubmit,
+  isPending,
+  error: externalError = null,
+}) {
   const [form, setForm] = useState({
-    companyId: 'comp-001',
-    companyName: 'Vercel',
+    companyId: '',
     title: '',
-    roleTitle: '',
-    phase: 'Phase 1',
-    status: 'Upcoming',
-    ctc: '24 LPA',
-    deadline: '2026-12-30',
+    institution: '',
+    status: DRIVE_STATUS.PLANNED,
+    startsAt: '2026-12-15T09:00',
+    endsAt: '2026-12-30T18:00',
     minCgpa: '7.5',
     maxBacklogs: '0',
     allowedBranches: ['CSE', 'IT', 'ECE'],
     description: '',
   });
+  const [localError, setLocalError] = useState(null);
 
   useEffect(() => {
+    setLocalError(null);
     if (initialDrive) {
+      const rawCompanyId =
+        typeof initialDrive.companyId === 'object'
+          ? initialDrive.companyId?._id || initialDrive.companyId?.id
+          : initialDrive.companyId || '';
       setForm({
-        companyId: initialDrive.companyId || companies[0]?._id || 'comp-001',
-        companyName: initialDrive.companyName || companies[0]?.name || 'Vercel',
+        companyId: isValidObjectId(String(rawCompanyId)) ? String(rawCompanyId) : '',
         title: initialDrive.title || '',
-        roleTitle: initialDrive.roleTitle || '',
-        phase: initialDrive.phase || 'Phase 1',
-        status: initialDrive.status || 'Ongoing',
-        ctc: initialDrive.ctc || '',
-        deadline: initialDrive.deadline || '2026-12-30',
+        institution: initialDrive.institution || '',
+        status: toBackendEnum(DRIVE_STATUS_TO_VALUE, initialDrive.status, DRIVE_STATUS.PLANNED),
+        startsAt: toDateTimeLocalValue(initialDrive.startsAt, '2026-12-15T09:00'),
+        endsAt: toDateTimeLocalValue(initialDrive.endsAt, '2026-12-30T18:00'),
         minCgpa: String(initialDrive.eligibility?.minCgpa ?? 7.5),
         maxBacklogs: String(initialDrive.eligibility?.maxBacklogs ?? 0),
         allowedBranches: initialDrive.eligibility?.allowedBranches || ['CSE', 'IT'],
         description: initialDrive.description || '',
       });
     } else {
-      const firstComp = companies[0];
       setForm({
-        companyId: firstComp?._id || 'comp-001',
-        companyName: firstComp?.name || 'Vercel',
+        companyId: '',
         title: '',
-        roleTitle: '',
-        phase: 'Phase 1',
-        status: 'Ongoing',
-        ctc: '24 LPA',
-        deadline: '2026-12-30',
+        institution: '',
+        status: DRIVE_STATUS.PLANNED,
+        startsAt: '2026-12-15T09:00',
+        endsAt: '2026-12-30T18:00',
         minCgpa: '7.5',
         maxBacklogs: '0',
         allowedBranches: ['CSE', 'IT', 'ECE'],
         description: '',
       });
     }
-  }, [initialDrive, open, companies]);
+  }, [initialDrive, open]);
 
   if (!open) return null;
 
@@ -66,26 +85,49 @@ export default function DriveFormModal({ open, initialDrive, companies = [], onC
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.roleTitle.trim()) return;
-    onSubmit({
+    const fieldErrors = {};
+    if (!form.title.trim()) fieldErrors.title = 'Drive title is required.';
+    if (!form.institution.trim()) fieldErrors.institution = 'Institution is required.';
+    if (!isValidObjectId(form.companyId)) {
+      fieldErrors.companyId = 'Please select a valid partner company.';
+    }
+    const startsIso = toISOWithOffset(form.startsAt);
+    const endsIso = toISOWithOffset(form.endsAt);
+    if (!startsIso) fieldErrors.startsAt = 'Valid start date/time is required.';
+    if (!endsIso) fieldErrors.endsAt = 'Valid end date/time is required.';
+
+    if (Object.keys(fieldErrors).length > 0) {
+      setLocalError({ message: 'Please fix the highlighted fields.', fieldErrors });
+      return;
+    }
+
+    setLocalError(null);
+
+    const payload = {
       companyId: form.companyId,
-      companyName: form.companyName,
-      title: form.title.trim() || `${form.companyName} Drive`,
-      roleTitle: form.roleTitle.trim(),
-      phase: form.phase.trim() || 'Phase 1',
-      status: form.status,
-      ctc: form.ctc.trim() || 'Competitive',
-      deadline: form.deadline,
+      title: form.title.trim(),
+      institution: form.institution.trim(),
+      status: toBackendEnum(DRIVE_STATUS_TO_VALUE, form.status, DRIVE_STATUS.PLANNED),
+      startsAt: startsIso,
+      endsAt: endsIso,
       eligibility: {
         minCgpa: parseFloat(form.minCgpa) || 0,
         maxBacklogs: parseInt(form.maxBacklogs, 10) || 0,
         allowedBranches: form.allowedBranches.length ? form.allowedBranches : ['CSE', 'IT'],
       },
       description: form.description.trim() || 'Campus placement recruitment drive.',
-    });
+    };
+
+    try {
+      await onSubmit(payload);
+    } catch (err) {
+      setLocalError(err.normalized || normalizeApiError(err));
+    }
   };
+
+  const activeError = localError || (externalError ? normalizeApiError(externalError) : null);
 
   const inputClass =
     'w-full rounded-xl border border-[#E5E1D8] dark:border-white/10 bg-[#FAF6F0] dark:bg-[#141518] px-3.5 py-2.5 text-sm text-[#1C1510] dark:text-white placeholder:text-[#5C544E]/60 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#C2410C] focus:ring-2 focus:ring-[#C2410C]/15 dark:focus:ring-[#22C55E]/40';
@@ -110,70 +152,48 @@ export default function DriveFormModal({ open, initialDrive, companies = [], onC
           </button>
         </div>
 
+        <FormError error={activeError} />
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
-                Partner Company
-              </label>
-              <select
-                value={form.companyId}
-                onChange={(e) => {
-                  const found = companies.find((c) => c._id === e.target.value);
-                  setForm({
-                    ...form,
-                    companyId: e.target.value,
-                    companyName: found?.name || form.companyName,
-                  });
-                }}
-                className={inputClass}
-              >
-                {companies.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <CompanySelect
+              label="Partner Company"
+              required
+              value={form.companyId}
+              onChange={(companyId) => setForm({ ...form, companyId })}
+              error={activeError}
+              field="companyId"
+              className={inputClass}
+            />
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
-                Drive Title
-              </label>
-              <input
-                type="text"
-                placeholder="e.g., Stripe SWE"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
-                Role Title *
+                Drive Title *
               </label>
               <input
                 type="text"
                 required
-                placeholder="e.g., Software Engineer"
-                value={form.roleTitle}
-                onChange={(e) => setForm({ ...form, roleTitle: e.target.value })}
+                placeholder="e.g., Stripe SWE Campus Drive"
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
                 className={inputClass}
               />
+              <FormError error={activeError} field="title" />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
-                Drive Phase
+                Institution *
               </label>
               <input
                 type="text"
-                placeholder="e.g., Phase 1 / Round 1"
-                value={form.phase}
-                onChange={(e) => setForm({ ...form, phase: e.target.value })}
+                required
+                placeholder="e.g., IIT Delhi / Main Campus"
+                value={form.institution}
+                onChange={(e) => setForm({ ...form, institution: e.target.value })}
                 className={inputClass}
               />
+              <FormError error={activeError} field="institution" />
             </div>
 
             <div>
@@ -185,40 +205,43 @@ export default function DriveFormModal({ open, initialDrive, companies = [], onC
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className={inputClass}
               >
-                <option value="Ongoing">Ongoing</option>
-                <option value="Starting Tomorrow">Starting Tomorrow</option>
-                <option value="Upcoming">Upcoming</option>
-                <option value="Evaluation">Evaluation</option>
-                <option value="Completed">Completed</option>
+                <option value="planned">Planned</option>
+                <option value="active">Active</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
               </select>
+              <FormError error={activeError} field="status" />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
-                CTC / Stipend
+                Starts At *
               </label>
               <input
-                type="text"
-                placeholder="e.g., 28 LPA"
-                value={form.ctc}
-                onChange={(e) => setForm({ ...form, ctc: e.target.value })}
+                type="datetime-local"
+                required
+                value={form.startsAt}
+                onChange={(e) => setForm({ ...form, startsAt: e.target.value })}
                 className={inputClass}
               />
+              <FormError error={activeError} field="startsAt" />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
-                Application Deadline
+                Ends At *
               </label>
               <input
-                type="date"
-                value={form.deadline}
-                onChange={(e) => setForm({ ...form, deadline: e.target.value })}
+                type="datetime-local"
+                required
+                value={form.endsAt}
+                onChange={(e) => setForm({ ...form, endsAt: e.target.value })}
                 className={inputClass}
               />
+              <FormError error={activeError} field="endsAt" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:col-span-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
                   Min CGPA
@@ -280,6 +303,7 @@ export default function DriveFormModal({ open, initialDrive, companies = [], onC
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className={inputClass}
             />
+            <FormError error={activeError} field="description" />
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-white/[0.06]">

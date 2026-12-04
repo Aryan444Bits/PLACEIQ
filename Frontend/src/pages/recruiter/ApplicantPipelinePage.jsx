@@ -24,12 +24,12 @@ export default function ApplicantPipelinePage() {
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
 
-  const { data: jobs = [] } = useQuery({
+  const { data: jobsRes } = useQuery({
     queryKey: ['recruiter-jobs'],
-    queryFn: recruiterApi.getRecruiterJobs,
+    queryFn: () => recruiterApi.getRecruiterJobs({ limit: 50 }),
   });
 
-  const { data: applicants = [], isLoading } = useQuery({
+  const { data: applicantsRes, isLoading } = useQuery({
     queryKey: ['recruiter-applicants', selectedJob, statusFilter, search],
     queryFn: () =>
       recruiterApi.getJobApplicants(selectedJob, {
@@ -37,6 +37,22 @@ export default function ApplicantPipelinePage() {
         search,
       }),
   });
+
+  const jobs = Array.isArray(jobsRes?.data)
+    ? jobsRes.data
+    : Array.isArray(jobsRes?.jobs)
+      ? jobsRes.jobs
+      : Array.isArray(jobsRes)
+        ? jobsRes
+        : [];
+
+  const applicants = Array.isArray(applicantsRes?.data)
+    ? applicantsRes.data
+    : Array.isArray(applicantsRes?.applications)
+      ? applicantsRes.applications
+      : Array.isArray(applicantsRes)
+        ? applicantsRes
+        : [];
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }) => recruiterApi.updateApplicationStatus(id, status),

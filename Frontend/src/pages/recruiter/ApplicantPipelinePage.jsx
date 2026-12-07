@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Search, Sparkles, ChevronRight } from 'lucide-react';
 import { recruiterApi } from '../../api/recruiter.api';
@@ -11,7 +11,6 @@ const STAGES = [
   { value: 'applied', label: 'Applied' },
   { value: 'under_review', label: 'Under Review' },
   { value: 'shortlisted', label: 'Shortlisted' },
-  { value: 'interviewing', label: 'Interviewing' },
   { value: 'selected', label: 'Selected' },
   { value: 'rejected', label: 'Rejected' },
 ];
@@ -30,29 +29,39 @@ export default function ApplicantPipelinePage() {
   });
 
   const { data: applicantsRes, isLoading } = useQuery({
-    queryKey: ['recruiter-applicants', selectedJob, statusFilter, search],
+    queryKey: ['recruiter-applicants', selectedJob, statusFilter],
     queryFn: () =>
       recruiterApi.getJobApplicants(selectedJob, {
         status: statusFilter,
-        search,
       }),
   });
 
-  const jobs = Array.isArray(jobsRes?.data)
-    ? jobsRes.data
-    : Array.isArray(jobsRes?.jobs)
-      ? jobsRes.jobs
+  const jobs = Array.isArray(jobsRes?.jobs)
+    ? jobsRes.jobs
+    : Array.isArray(jobsRes?.data)
+      ? jobsRes.data
       : Array.isArray(jobsRes)
         ? jobsRes
         : [];
 
-  const applicants = Array.isArray(applicantsRes?.data)
-    ? applicantsRes.data
-    : Array.isArray(applicantsRes?.applications)
-      ? applicantsRes.applications
-      : Array.isArray(applicantsRes)
-        ? applicantsRes
-        : [];
+  const rawApplicants = Array.isArray(applicantsRes?.applicants)
+    ? applicantsRes.applicants
+    : [];
+
+  const applicants = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rawApplicants;
+    return rawApplicants.filter((app) => {
+      const name = String(app.studentId?.name || app.student?.name || '').toLowerCase();
+      const email = String(app.studentId?.email || app.student?.email || '').toLowerCase();
+      const branch = String(app.studentProfile?.branch || app.student?.branch || '').toLowerCase();
+      const skills = (app.studentProfile?.skills || app.student?.skills || [])
+        .map((s) => (typeof s === 'string' ? s : s?.name || ''))
+        .join(' ')
+        .toLowerCase();
+      return name.includes(q) || email.includes(q) || branch.includes(q) || skills.includes(q);
+    });
+  }, [rawApplicants, search]);
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }) => recruiterApi.updateApplicationStatus(id, status),
@@ -142,56 +151,63 @@ export default function ApplicantPipelinePage() {
                   </td>
                 </tr>
               ) : (
-                applicants.map((app) => (
-                  <tr
-                    key={app._id}
-                    onClick={() => setSelectedCandidate(app)}
-                    className="cursor-pointer hover:bg-[#FAF6F0]/70 dark:hover:bg-white/[0.02] transition-colors"
-                  >
-                    <td className="py-3.5 px-5">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0"
-                          style={{ backgroundColor: app.student?.avatarBg || '#C2410C' }}
+                applicants.map((app) => {
+                  const name = app.studentId?.name || app.student?.name || 'Candidate';
+                  const email = app.studentId?.email || app.student?.email || '';
+                  const branch = app.studentProfile?.branch || app.student?.branch || '—';
+                  const cgpa = app.studentProfile?.cgpa ?? app.student?.cgpa ?? '—';
+                  const initials = name
+                    .split(' ')
+                    .map((n) => n[0])
+                    .join('')
+                    .toUpperCase()
+                    .slice(0, 2);
+                  const roleTitle = app.jobTitle || app.jobId?.title || 'Role';
+
+                  return (
+                    <tr
+                      key={app._id}
+                      onClick={() => setSelectedCandidate(app)}
+                      className="cursor-pointer hover:bg-[#FAF6F0]/70 dark:hover:bg-white/[0.02] transition-colors"
+                    >
+                      <td className="py-3.5 px-5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 bg-[#C2410C]">
+                            {initials}
+                          </div>
+                          <div>
+                            <p className="font-semibold text-[#1C1510] dark:text-white">{name}</p>
+                            <p className="text-xs text-[#5C544E] dark:text-zinc-400">{email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-[#1C1510] dark:text-zinc-200">{roleTitle}</td>
+                      <td className="py-3.5 px-4">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30">
+                          <Sparkles className="w-3 h-3" />
+                          {app.matchScore ?? 0}%
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-[#5C544E] dark:text-zinc-400">
+                        {branch} · {cgpa} CGPA
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <StatusPill status={app.status} />
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedCandidate(app);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#C2410C] dark:text-[#22C55E] hover:underline"
                         >
-                          {app.student?.avatarInitials}
-                        </div>
-                        <div>
-                          <p className="font-semibold text-[#1C1510] dark:text-white">
-                            {app.student?.name}
-                          </p>
-                          <p className="text-xs text-[#5C544E] dark:text-zinc-400">
-                            {app.student?.email}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-[#1C1510] dark:text-zinc-200">{app.jobTitle}</td>
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30">
-                        <Sparkles className="w-3 h-3" />
-                        {app.matchScore}%
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-xs text-[#5C544E] dark:text-zinc-400">
-                      {app.student?.branch} · {app.student?.cgpa} CGPA
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <StatusPill status={app.status} />
-                    </td>
-                    <td className="py-3.5 px-5 text-right">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedCandidate(app);
-                        }}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[#C2410C] dark:text-[#22C55E] hover:underline"
-                      >
-                        Inspect <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                          Inspect <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

@@ -18,16 +18,16 @@ export default function ChallengeForm({
   const [description, setDescription] = useState('');
   const [problemStatement, setProblemStatement] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [languages, setLanguages] = useState(['javascript', 'python']);
+  const [supportedLanguages, setSupportedLanguages] = useState(['javascript', 'python']);
   const [starterCode, setStarterCode] = useState('');
   const [testCasesInput, setTestCasesInput] = useState('');
   const [status, setStatus] = useState('published');
-  const [startsAt, setStartsAt] = useState('');
-  const [endsAt, setEndsAt] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [localError, setLocalError] = useState(null);
 
   const toggleLanguage = (lang) => {
-    setLanguages((prev) =>
+    setSupportedLanguages((prev) =>
       prev.includes(lang) ? prev.filter((l) => l !== lang) : [...prev, lang]
     );
   };
@@ -46,7 +46,11 @@ export default function ChallengeForm({
         if (!Array.isArray(parsed)) {
           fieldErrors.testCases = 'Test cases must be a JSON array.';
         } else {
-          parsedTestCases = parsed;
+          parsedTestCases = parsed.map((tc) => ({
+            input: String(tc.input ?? ''),
+            expectedOutput: String(tc.expectedOutput ?? ''),
+            visibility: tc.visibility || (tc.isHidden ? 'hidden' : 'sample'),
+          }));
         }
       } catch {
         fieldErrors.testCases = 'Test cases must be valid JSON.';
@@ -68,15 +72,23 @@ export default function ChallengeForm({
       problemStatement: problemStatement.trim(),
     };
 
-    if (languages.length > 0) payload.languages = languages;
-    if (starterCode.trim()) payload.starterCode = starterCode;
+    if (supportedLanguages.length > 0) {
+      payload.supportedLanguages = supportedLanguages;
+    }
+    if (starterCode.trim()) {
+      const langs = supportedLanguages.length > 0 ? supportedLanguages : ['javascript'];
+      payload.starterCode = langs.map((lang) => ({
+        language: lang,
+        template: starterCode,
+      }));
+    }
     if (parsedTestCases) payload.testCases = parsedTestCases;
     if (status) payload.status = status;
 
-    const startsIso = toISOWithOffset(startsAt);
-    const endsIso = toISOWithOffset(endsAt);
-    if (startsIso) payload.startsAt = startsIso;
-    if (endsIso) payload.endsAt = endsIso;
+    const startIso = toISOWithOffset(startDate);
+    const endIso = toISOWithOffset(endDate);
+    if (startIso) payload.startDate = startIso;
+    if (endIso) payload.endDate = endIso;
 
     onSubmit(payload, () => {
       setTitle('');
@@ -84,8 +96,8 @@ export default function ChallengeForm({
       setProblemStatement('');
       setStarterCode('');
       setTestCasesInput('');
-      setStartsAt('');
-      setEndsAt('');
+      setStartDate('');
+      setEndDate('');
     });
   };
 
@@ -191,43 +203,43 @@ export default function ChallengeForm({
                 className={inputClass}
               >
                 <option value="draft">Draft</option>
+                <option value="scheduled">Scheduled</option>
                 <option value="published">Published</option>
-                <option value="archived">Archived</option>
               </select>
             </div>
             <div>
               <label className="block text-xs font-medium text-[#5C544E] dark:text-zinc-400 mb-1">
-                Starts At
+                Start Date
               </label>
               <input
                 type="datetime-local"
-                value={startsAt}
-                onChange={(e) => setStartsAt(e.target.value)}
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
                 className={inputClass}
               />
-              <FormError error={activeError} field="startsAt" />
+              <FormError error={activeError} field="startDate" />
             </div>
             <div>
               <label className="block text-xs font-medium text-[#5C544E] dark:text-zinc-400 mb-1">
-                Ends At
+                End Date
               </label>
               <input
                 type="datetime-local"
-                value={endsAt}
-                onChange={(e) => setEndsAt(e.target.value)}
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
                 className={inputClass}
               />
-              <FormError error={activeError} field="endsAt" />
+              <FormError error={activeError} field="endDate" />
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-[#5C544E] dark:text-zinc-400 mb-1.5">
-              Allowed Languages
+              Supported Languages
             </label>
             <div className="flex flex-wrap gap-2">
               {AVAILABLE_LANGUAGES.map((lang) => {
-                const active = languages.includes(lang);
+                const active = supportedLanguages.includes(lang);
                 return (
                   <button
                     key={lang}
@@ -267,7 +279,7 @@ export default function ChallengeForm({
                 rows={3}
                 value={testCasesInput}
                 onChange={(e) => setTestCasesInput(e.target.value)}
-                placeholder='[{"input":"2 7","expectedOutput":"9","isHidden":false}]'
+                placeholder='[{"input":"2 7","expectedOutput":"9","visibility":"sample"}]'
                 className={`${inputClass} font-mono text-xs`}
               />
               <FormError error={activeError} field="testCases" />

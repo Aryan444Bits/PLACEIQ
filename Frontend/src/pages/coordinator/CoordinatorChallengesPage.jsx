@@ -14,11 +14,13 @@ export default function CoordinatorChallengesPage() {
     queryFn: coordinatorApi.getCoordinatorChallenges,
   });
 
-  const challenges = Array.isArray(challengesRes?.data)
-    ? challengesRes.data
-    : Array.isArray(challengesRes)
-      ? challengesRes
-      : [];
+  const challenges = Array.isArray(challengesRes?.challenges)
+    ? challengesRes.challenges
+    : Array.isArray(challengesRes?.data)
+      ? challengesRes.data
+      : Array.isArray(challengesRes)
+        ? challengesRes
+        : [];
 
   const createMutation = useMutation({
     mutationFn: coordinatorApi.createCoordinatorChallenge,

@@ -13,21 +13,24 @@ export default function StudentAccessPage() {
     queryFn: () => coordinatorApi.getCohortStudents({ branch, search }),
   });
 
-  const students = Array.isArray(studentsRes?.data)
-    ? studentsRes.data
-    : Array.isArray(studentsRes)
-      ? studentsRes
-      : [];
+  const students = Array.isArray(studentsRes?.students)
+    ? studentsRes.students
+    : Array.isArray(studentsRes?.data)
+      ? studentsRes.data
+      : Array.isArray(studentsRes)
+        ? studentsRes
+        : [];
 
   const verifyMutation = useMutation({
-    mutationFn: ({ id, verified }) => coordinatorApi.verifyStudent(id, { verified }),
+    mutationFn: ({ id, status }) => coordinatorApi.verifyStudent(id, { status }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['coordinator-students'] });
     },
   });
 
   const statusMutation = useMutation({
-    mutationFn: ({ id, status }) => coordinatorApi.updateStudentStatus(id, status),
+    mutationFn: ({ id, placementStatus }) =>
+      coordinatorApi.updateStudentStatus(id, { placementStatus }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['coordinator-students'] });
     },
@@ -97,7 +100,7 @@ export default function StudentAccessPage() {
                   const id = String(student._id || student.id);
                   const name = student.userId?.name || student.name || 'Student';
                   const email = student.userId?.email || student.email || '';
-                  const isVerified = Boolean(student.verified ?? student.isVerified);
+                  const isVerified = student.verified === 'verified';
                   const initials = name
                     .split(' ')
                     .map((n) => n[0])
@@ -125,19 +128,22 @@ export default function StudentAccessPage() {
                         <select
                           value={student.placementStatus || 'unplaced'}
                           onChange={(e) =>
-                            statusMutation.mutate({ id, status: e.target.value })
+                            statusMutation.mutate({ id, placementStatus: e.target.value })
                           }
                           className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-zinc-200 capitalize"
                         >
                           <option value="unplaced">Unplaced</option>
-                          <option value="shortlisted">Shortlisted</option>
                           <option value="placed">Placed</option>
+                          <option value="opted_out">Opted Out</option>
                         </select>
                       </td>
                       <td className="py-3.5 px-5 text-right">
                         <button
                           onClick={() =>
-                            verifyMutation.mutate({ id, verified: !isVerified })
+                            verifyMutation.mutate({
+                              id,
+                              status: isVerified ? 'rejected' : 'verified',
+                            })
                           }
                           disabled={verifyMutation.isPending}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${

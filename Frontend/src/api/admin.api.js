@@ -3,24 +3,23 @@ import api, { apiRequest, buildPaginationParams } from '../lib/api';
 export const adminApi = {
   // User management
   getAllUsers: (filters = {}) =>
-    apiRequest(api.get('/users', { params: buildPaginationParams(filters) })),
+    apiRequest(api.get('/admin/users', { params: buildPaginationParams(filters, { searchKey: 'q' }) })),
   updateUserRole: (userId, role) =>
-    apiRequest(api.patch(`/users/${userId}/role`, { role })),
-  toggleUserStatus: (userId, status) =>
-    apiRequest(api.patch(`/users/${userId}/status`, { status })),
+    apiRequest(api.patch(`/admin/users/${userId}/role`, { role })),
+  toggleUserStatus: (userId, isActive) =>
+    apiRequest(api.patch(`/admin/users/${userId}/status`, { isActive: Boolean(isActive) })),
 
   // Analytics
-  getAnalytics: () => apiRequest(api.get('/analytics/overview')),
+  getAnalytics: () => apiRequest(api.get('/admin/analytics')),
 
   // Companies
   getCompanies: (params = {}) =>
-    apiRequest(api.get('/companies', { params: buildPaginationParams(params) })),
-  createCompany: (payload) => apiRequest(api.post('/companies', payload)),
-  updateCompany: (id, payload) => apiRequest(api.put(`/companies/${id}`, payload)),
+    apiRequest(api.get('/admin/companies', { params: buildPaginationParams(params, { searchKey: 'q' }) })),
+  updateCompany: (id, payload) => apiRequest(api.patch(`/admin/companies/${id}`, payload)),
 
-  // Challenge management (/challenges)
+  // Challenge management
   getProblems: (params = {}) =>
-    apiRequest(api.get('/challenges', { params: buildPaginationParams(params) })),
+    apiRequest(api.get('/admin/challenges', { params: buildPaginationParams(params, { searchKey: 'q' }) })),
   createProblem: (payload) => apiRequest(api.post('/challenges', payload)),
   deleteProblem: (id) => apiRequest(api.delete(`/challenges/${id}`)),
 };

@@ -181,8 +181,7 @@ export default function JobPostingsPage() {
 
               <div className="pt-4 border-t border-[#E5E1D8]/60 dark:border-white/10 flex items-center justify-between gap-3">
                 <span className="text-xs font-medium text-[#1C1510] dark:text-zinc-200">
-                  {job.salaryRange?.currency} {job.salaryRange?.min}–{job.salaryRange?.max}{' '}
-                  {job.salaryRange?.period}
+                  {job.salaryRange?.currency} {job.salaryRange?.min}–{job.salaryRange?.max}
                 </span>
                 <div className="flex items-center gap-2">
                   <button

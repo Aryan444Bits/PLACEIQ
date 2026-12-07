@@ -53,9 +53,18 @@ export default function DriveFormModal({
         status: toBackendEnum(DRIVE_STATUS_TO_VALUE, initialDrive.status, DRIVE_STATUS.PLANNED),
         startsAt: toDateTimeLocalValue(initialDrive.startsAt, '2026-12-15T09:00'),
         endsAt: toDateTimeLocalValue(initialDrive.endsAt, '2026-12-30T18:00'),
-        minCgpa: String(initialDrive.eligibility?.minCgpa ?? 7.5),
-        maxBacklogs: String(initialDrive.eligibility?.maxBacklogs ?? 0),
-        allowedBranches: initialDrive.eligibility?.allowedBranches || ['CSE', 'IT'],
+        minCgpa: String(
+          initialDrive.eligibilityCriteria?.minCgpa ?? initialDrive.eligibility?.minCgpa ?? 7.5
+        ),
+        maxBacklogs: String(
+          initialDrive.eligibilityCriteria?.maxActiveBacklogs ??
+            initialDrive.eligibility?.maxBacklogs ??
+            0
+        ),
+        allowedBranches:
+          initialDrive.eligibilityCriteria?.allowedBranches ||
+          initialDrive.eligibility?.allowedBranches ||
+          ['CSE', 'IT'],
         description: initialDrive.description || '',
       });
     } else {
@@ -112,10 +121,11 @@ export default function DriveFormModal({
       status: toBackendEnum(DRIVE_STATUS_TO_VALUE, form.status, DRIVE_STATUS.PLANNED),
       startsAt: startsIso,
       endsAt: endsIso,
-      eligibility: {
+      eligibilityCriteria: {
         minCgpa: parseFloat(form.minCgpa) || 0,
-        maxBacklogs: parseInt(form.maxBacklogs, 10) || 0,
+        maxActiveBacklogs: parseInt(form.maxBacklogs, 10) || 0,
         allowedBranches: form.allowedBranches.length ? form.allowedBranches : ['CSE', 'IT'],
+        allowedBatches: [2026, 2027],
       },
       description: form.description.trim() || 'Campus placement recruitment drive.',
     };

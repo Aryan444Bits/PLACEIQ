@@ -12,22 +12,25 @@ function isTaskDone(task) {
   return String(task.status || '').toLowerCase() === 'completed';
 }
 
-function normalizeSections(roadmapData) {
+function normalizeMilestones(roadmapData) {
   const roadmap = roadmapData?.roadmap ?? roadmapData;
   if (!roadmap) return [];
-  const rawSections = roadmap.sections || roadmap.phases || roadmap.milestones || roadmap.stages || [];
-  if (Array.isArray(rawSections) && rawSections.length > 0) {
-    return rawSections.map((sec, sIdx) => {
-      const items = (sec.items || sec.tasks || []).map((t, tIdx) => ({
+  const rawMilestones = roadmap.milestones || roadmap.sections || roadmap.phases || [];
+  if (Array.isArray(rawMilestones) && rawMilestones.length > 0) {
+    return rawMilestones.map((m, mIdx) => {
+      const items = (m.tasks || m.items || []).map((t, tIdx) => ({
         ...t,
-        id: String(t._id || t.id || `${sIdx}-${tIdx}`),
-        label: t.title || t.label || t.name || 'Milestone',
+        stepId: String(t.stepId || t._id || t.id || `${mIdx}-${tIdx}`),
+        label: t.title || t.label || t.name || 'Milestone Task',
         done: isTaskDone(t),
         difficulty: t.difficulty || t.priority || 'Medium',
       }));
       return {
-        id: String(sec._id || sec.id || sIdx),
-        title: sec.title || sec.name || sec.phase || `Stage ${sIdx + 1}`,
+        id: String(m._id || m.id || m.week || mIdx),
+        week: m.week ?? mIdx + 1,
+        focus: m.focus || m.title || m.name || `Week ${m.week ?? mIdx + 1}`,
+        checkpoint: m.checkpoint || '',
+        weeklyGoals: Array.isArray(m.weeklyGoals) ? m.weeklyGoals : [],
         items,
       };
     });
@@ -36,11 +39,14 @@ function normalizeSections(roadmapData) {
     return [
       {
         id: 'default',
-        title: roadmap.title || 'Learning Milestones',
+        week: 1,
+        focus: roadmap.title || 'Learning Milestones',
+        checkpoint: '',
+        weeklyGoals: [],
         items: roadmap.tasks.map((t, tIdx) => ({
           ...t,
-          id: String(t._id || t.id || tIdx),
-          label: t.title || t.label || t.name || 'Milestone',
+          stepId: String(t.stepId || t._id || t.id || tIdx),
+          label: t.title || t.label || t.name || 'Milestone Task',
           done: isTaskDone(t),
           difficulty: t.difficulty || t.priority || 'Medium',
         })),
@@ -66,7 +72,7 @@ export default function RoadmapPage() {
     retry: false,
   });
 
-  const sections = normalizeSections(roadmapRes);
+  const milestones = normalizeMilestones(roadmapRes);
 
   const generateMutation = useMutation({
     mutationFn: () => studentServiceApi.generateRoadmap({}),
@@ -89,10 +95,9 @@ export default function RoadmapPage() {
   });
 
   const toggleTaskMutation = useMutation({
-    mutationFn: ({ taskId, nextDone }) =>
-      studentServiceApi.updateRoadmapTask(taskId, {
+    mutationFn: ({ stepId, nextDone }) =>
+      studentServiceApi.updateRoadmapTask(stepId, {
         status: nextDone ? 'completed' : 'pending',
-        completed: nextDone,
       }),
     onSuccess: () => {
       setActionError(null);
@@ -102,19 +107,27 @@ export default function RoadmapPage() {
     onError: (err) => setActionError(err.normalized || normalizeApiError(err)),
   });
 
-  const totalItems = sections.reduce((acc, s) => acc + s.items.length, 0);
-  const doneItems = sections.reduce(
-    (acc, s) => acc + s.items.filter((i) => i.done).length,
-    0
-  );
-  const computedPct = totalItems > 0 ? Math.round((doneItems / totalItems) * 100) : 0;
-  const progressData = progressRes?.progress ?? progressRes;
+  const progressData = progressRes?.progress ?? progressRes ?? {};
+  const totalTasks =
+    typeof progressData?.totalTasks === 'number'
+      ? progressData.totalTasks
+      : milestones.reduce((acc, m) => acc + m.items.length, 0);
+  const completedTasks =
+    typeof progressData?.completedTasks === 'number'
+      ? progressData.completedTasks
+      : milestones.reduce((acc, m) => acc + m.items.filter((i) => i.done).length, 0);
   const overallPct =
-    typeof progressData?.percentage === 'number'
-      ? Math.round(progressData.percentage)
-      : typeof progressData?.progressPercentage === 'number'
-        ? Math.round(progressData.progressPercentage)
-        : computedPct;
+    typeof progressData?.completionPercentage === 'number'
+      ? Math.round(progressData.completionPercentage)
+      : typeof progressData?.percentage === 'number'
+        ? Math.round(progressData.percentage)
+        : totalTasks > 0
+          ? Math.round((completedTasks / totalTasks) * 100)
+          : 0;
+
+  const weekProgressMap = new Map(
+    (Array.isArray(progressData?.weeks) ? progressData.weeks : []).map((w) => [w.week, w])
+  );
 
   const isBusy = generateMutation.isPending || regenerateMutation.isPending;
 
@@ -128,11 +141,11 @@ export default function RoadmapPage() {
               Learning Roadmap
             </h2>
             <p className="text-xs text-[#5C544E] dark:text-slate-400 mt-0.5">
-              Click any milestone below to mark it complete and track placement readiness.
+              Click any task below to mark it complete ({completedTasks}/{totalTasks} tasks).
             </p>
           </div>
           <div className="flex items-center gap-2.5">
-            {sections.length > 0 && (
+            {milestones.length > 0 && (
               <button
                 type="button"
                 onClick={() => regenerateMutation.mutate()}
@@ -166,13 +179,13 @@ export default function RoadmapPage() {
         <FormError error={loadError.normalized || normalizeApiError(loadError)} />
       )}
 
-      {/* Stage Cards */}
+      {/* Milestone Cards */}
       {isLoading ? (
         <div className="rounded-2xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-[#111114] p-8 flex items-center justify-center gap-2 text-sm text-[#5C544E] dark:text-slate-400">
           <Loader2 className="w-4 h-4 animate-spin text-[#C2410C]" />
           Loading roadmap...
         </div>
-      ) : sections.length === 0 ? (
+      ) : milestones.length === 0 ? (
         <div className="rounded-2xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-[#111114] p-8 text-center space-y-4 shadow-sm">
           <p className="text-sm text-[#5C544E] dark:text-slate-400">
             No learning roadmap generated yet. Generate a personalized roadmap based on your profile and target role.
@@ -193,22 +206,44 @@ export default function RoadmapPage() {
         </div>
       ) : (
         <div className="space-y-5">
-          {sections.map((section) => {
-            const secDone = section.items.filter((i) => i.done).length;
-            const secPct = Math.round((secDone / Math.max(1, section.items.length)) * 100);
+          {milestones.map((m) => {
+            const wkStat = weekProgressMap.get(m.week);
+            const secDone = wkStat?.completedTasks ?? m.items.filter((i) => i.done).length;
+            const secTotal = wkStat?.totalTasks ?? Math.max(1, m.items.length);
+            const secPct = Math.round((secDone / Math.max(1, secTotal)) * 100);
             return (
               <div
-                key={section.id}
+                key={m.id}
                 className="rounded-2xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-[#111114] p-6 shadow-sm space-y-4"
               >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-semibold text-[#1C1510] dark:text-white">
-                    {section.title}
-                  </h3>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#F4F3F1] text-[#5C544E] border border-[#E5E3DF] dark:bg-white/10 dark:text-slate-300 dark:border-transparent font-mono">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold font-mono uppercase tracking-wider text-[#C2410C] dark:text-[#22C55E]">
+                        Week {m.week}
+                      </span>
+                      {m.checkpoint && (
+                        <span className="text-xs text-[#5C544E] dark:text-slate-400">
+                          • Checkpoint: {m.checkpoint}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-lg font-semibold text-[#1C1510] dark:text-white mt-0.5">
+                      {m.focus}
+                    </h3>
+                  </div>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#F4F3F1] text-[#5C544E] border border-[#E5E3DF] dark:bg-white/10 dark:text-slate-300 dark:border-transparent font-mono shrink-0">
                     {secPct}%
                   </span>
                 </div>
+
+                {m.weeklyGoals.length > 0 && (
+                  <ul className="list-disc pl-5 space-y-1 text-xs text-[#5C544E] dark:text-slate-400">
+                    {m.weeklyGoals.map((goal, gIdx) => (
+                      <li key={gIdx}>{goal}</li>
+                    ))}
+                  </ul>
+                )}
 
                 <div className="h-2 w-full rounded-full bg-[#E5E1D8]/50 dark:bg-white/10 overflow-hidden">
                   <div
@@ -218,13 +253,16 @@ export default function RoadmapPage() {
                 </div>
 
                 <div className="space-y-2.5 pt-1">
-                  {section.items.map((item) => (
+                  {m.items.map((item) => (
                     <button
                       type="button"
-                      key={item.id}
+                      key={item.stepId}
                       disabled={toggleTaskMutation.isPending}
                       onClick={() =>
-                        toggleTaskMutation.mutate({ taskId: item.id, nextDone: !item.done })
+                        toggleTaskMutation.mutate({
+                          stepId: item.stepId,
+                          nextDone: !item.done,
+                        })
                       }
                       className="w-full text-left py-3 px-4 rounded-xl border border-[#E5E1D8] dark:border-white/10 bg-[#FAF6F0]/60 dark:bg-white/5 flex items-center justify-between gap-4 hover:bg-[#FAF6F0] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-60"
                     >

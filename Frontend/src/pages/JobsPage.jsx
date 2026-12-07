@@ -1,5 +1,18 @@
 import { useState, useMemo } from 'react';
-import { MapPin, Clock, ChevronRight, ChevronLeft, Search, X, CheckCircle2, Briefcase, Loader2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  MapPin,
+  Clock,
+  ChevronRight,
+  ChevronLeft,
+  Search,
+  X,
+  CheckCircle2,
+  Briefcase,
+  Loader2,
+  ShieldAlert,
+  Undo2,
+} from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '../lib/utils';
 import { studentServiceApi } from '../api/student.api';
@@ -11,7 +24,8 @@ function formatJobSalary(job) {
   if (job.ctc) return job.ctc;
   const sr = job.salaryRange;
   if (!sr || (sr.min == null && sr.max == null)) return 'Competitive';
-  const range = sr.min != null && sr.max != null ? `${sr.min}–${sr.max}` : String(sr.min ?? sr.max);
+  const range =
+    sr.min != null && sr.max != null ? `${sr.min}–${sr.max}` : String(sr.min ?? sr.max);
   return `${range} ${sr.currency || ''}${sr.period ? ` / ${sr.period}` : ''}`.trim();
 }
 
@@ -33,17 +47,40 @@ export default function JobsPage() {
   const [page, setPage] = useState(1);
   const [selectedJobId, setSelectedJobId] = useState(null);
   const [applyError, setApplyError] = useState(null);
+  const [resumePrompt, setResumePrompt] = useState(false);
 
   const { data: jobsRes, isLoading: jobsLoading, error: jobsError } = useQuery({
     queryKey: ['student-jobs', page, search],
     queryFn: () => studentServiceApi.getJobs({ page, limit: 10, search }),
     keepPreviousData: true,
+    retry: false,
   });
 
   const { data: applicationsRes } = useQuery({
     queryKey: ['student-applications'],
     queryFn: () => studentServiceApi.getMyApplications({ page: 1, limit: 100 }),
+    retry: false,
   });
+
+  const { data: resumeRes } = useQuery({
+    queryKey: ['resume'],
+    queryFn: async () => {
+      const data = await studentServiceApi.getResume();
+      return data?.resume ?? data ?? null;
+    },
+    retry: false,
+  });
+
+  const { data: parsedResumeRes } = useQuery({
+    queryKey: ['parsed-resume'],
+    queryFn: () => studentServiceApi.getParsedResume(),
+    enabled: Boolean(resumeRes),
+    retry: false,
+  });
+
+  const isUnverifiedError =
+    jobsError?.response?.status === 403 &&
+    jobsError?.response?.data?.error?.code === 'STUDENT_PROFILE_UNVERIFIED';
 
   const rawJobs = Array.isArray(jobsRes?.data)
     ? jobsRes.data
@@ -65,7 +102,10 @@ export default function JobsPage() {
   const applicationByJobId = useMemo(() => {
     const map = new Map();
     for (const app of rawApplications) {
-      const jId = typeof app.jobId === 'object' ? app.jobId?._id || app.jobId?.id : app.jobId || app.job?._id || app.job?.id;
+      const jId =
+        typeof app.jobId === 'object'
+          ? app.jobId?._id || app.jobId?.id
+          : app.jobId || app.job?._id || app.job?.id;
       if (jId) map.set(String(jId), app);
     }
     return map;
@@ -76,10 +116,13 @@ export default function JobsPage() {
       const id = String(job._id || job.id);
       const app = applicationByJobId.get(id);
       const rawAppStatus = app?.status || job.applicationStatus || null;
-      const companyName = typeof job.company === 'object' ? job.company?.name : job.company || job.companyName || 'Company';
+      const applicationId = app?._id || app?.id || null;
+      const companyName =
+        job.companyId?.name || job.company?.name || job.companyName || 'Company';
       return {
         ...job,
         id,
+        applicationId,
         companyName,
         rawAppStatus,
         displayStatus: rawAppStatus ? formatApplicationStatus(rawAppStatus) : 'Open',
@@ -97,8 +140,24 @@ export default function JobsPage() {
     [jobs, selectedJobId]
   );
 
+  const confirmedResumeId =
+    (resumeRes?.confirmedAt || parsedResumeRes?.confirmedAt)
+      ? resumeRes?._id || resumeRes?.id || parsedResumeRes?.resumeId || null
+      : null;
+
   const applyMutation = useMutation({
-    mutationFn: (jobId) => studentServiceApi.applyToJob(jobId),
+    mutationFn: ({ jobId, resumeId }) => studentServiceApi.applyToJob(jobId, { resumeId }),
+    onSuccess: () => {
+      setApplyError(null);
+      setResumePrompt(false);
+      qc.invalidateQueries({ queryKey: ['student-jobs'] });
+      qc.invalidateQueries({ queryKey: ['student-applications'] });
+    },
+    onError: (err) => setApplyError(err.normalized || normalizeApiError(err)),
+  });
+
+  const withdrawMutation = useMutation({
+    mutationFn: (applicationId) => studentServiceApi.withdrawApplication(applicationId),
     onSuccess: () => {
       setApplyError(null);
       qc.invalidateQueries({ queryKey: ['student-jobs'] });
@@ -107,10 +166,18 @@ export default function JobsPage() {
     onError: (err) => setApplyError(err.normalized || normalizeApiError(err)),
   });
 
-  const appliedCount = rawApplications.length || jobs.filter((j) => j.rawAppStatus).length;
-  const shortlistedCount =
-    rawApplications.filter((a) => a.status === 'shortlisted').length ||
-    jobs.filter((j) => j.rawAppStatus === 'shortlisted').length;
+  const handleApplyClick = (jobId) => {
+    if (!confirmedResumeId) {
+      setResumePrompt(true);
+      setApplyError(null);
+      return;
+    }
+    setResumePrompt(false);
+    applyMutation.mutate({ jobId, resumeId: confirmedResumeId });
+  };
+
+  const appliedCount = rawApplications.filter((a) => a.status !== 'withdrawn').length;
+  const shortlistedCount = rawApplications.filter((a) => a.status === 'shortlisted').length;
   const totalOpen = meta?.total ?? jobs.length;
   const totalPages = meta?.totalPages ?? 1;
 
@@ -163,7 +230,9 @@ export default function JobsPage() {
         ))}
       </div>
 
-      {jobsError && <FormError error={jobsError.normalized || normalizeApiError(jobsError)} />}
+      {jobsError && !isUnverifiedError && (
+        <FormError error={jobsError.normalized || normalizeApiError(jobsError)} />
+      )}
 
       {/* Job Detail Panel */}
       {selectedJob && (
@@ -178,8 +247,8 @@ export default function JobsPage() {
                   {selectedJob.title}
                 </h3>
                 <p className="text-xs text-[#5C544E] dark:text-zinc-400 capitalize">
-                  {selectedJob.companyName} · {selectedJob.location || 'Remote'} · {selectedJob.typeLabel} ·{' '}
-                  {selectedJob.ctcLabel}
+                  {selectedJob.companyName} · {selectedJob.location || 'Remote'} ·{' '}
+                  {selectedJob.typeLabel} · {selectedJob.ctcLabel}
                 </p>
               </div>
             </div>
@@ -187,6 +256,7 @@ export default function JobsPage() {
               onClick={() => {
                 setSelectedJobId(null);
                 setApplyError(null);
+                setResumePrompt(false);
               }}
               className="p-1.5 rounded-lg text-[#5C544E] hover:bg-[#FAF6F0] dark:text-zinc-400 dark:hover:bg-white/10 cursor-pointer"
             >
@@ -209,12 +279,26 @@ export default function JobsPage() {
             </div>
           )}
 
+          {resumePrompt && (
+            <div className="rounded-xl bg-[#FEF6E9] dark:bg-[#F59E0B]/10 border border-[#F9E1B8] dark:border-[#F59E0B]/30 p-3.5 text-sm text-[#D97706] dark:text-[#F59E0B] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Please upload and AI-confirm your resume on your Profile before applying.
+              </span>
+              <Link
+                to="/profile"
+                className="font-semibold underline text-[#C2410C] dark:text-[#22C55E]"
+              >
+                Go to Profile &amp; Resume
+              </Link>
+            </div>
+          )}
+
           {applyError && <FormError error={applyError} />}
 
-          <div className="pt-2 flex justify-end">
-            {!selectedJob.rawAppStatus ? (
+          <div className="pt-2 flex flex-wrap items-center justify-end gap-3">
+            {!selectedJob.rawAppStatus || selectedJob.rawAppStatus === 'withdrawn' ? (
               <button
-                onClick={() => applyMutation.mutate(selectedJob.id)}
+                onClick={() => handleApplyClick(selectedJob.id)}
                 disabled={applyMutation.isPending}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer disabled:opacity-50"
               >
@@ -226,10 +310,28 @@ export default function JobsPage() {
                 Apply with Verified Resume
               </button>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30">
-                <CheckCircle2 className="w-4 h-4" />
-                Status: {selectedJob.displayStatus}
-              </span>
+              <>
+                <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Status: {selectedJob.displayStatus}
+                </span>
+                {selectedJob.applicationId &&
+                  !['withdrawn', 'rejected', 'offered'].includes(selectedJob.rawAppStatus) && (
+                    <button
+                      type="button"
+                      onClick={() => withdrawMutation.mutate(selectedJob.applicationId)}
+                      disabled={withdrawMutation.isPending}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-500/30 text-[#B91C1C] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer disabled:opacity-50"
+                    >
+                      {withdrawMutation.isPending ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Undo2 className="w-3.5 h-3.5" />
+                      )}
+                      Withdraw Application
+                    </button>
+                  )}
+              </>
             )}
           </div>
         </div>
@@ -241,6 +343,24 @@ export default function JobsPage() {
           <div className="p-8 flex items-center justify-center gap-2 text-sm text-[#5C544E] dark:text-slate-400">
             <Loader2 className="w-4 h-4 animate-spin text-[#C2410C]" />
             Loading jobs...
+          </div>
+        ) : isUnverifiedError ? (
+          <div className="p-10 text-center space-y-3">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FEF6E9] dark:bg-[#F59E0B]/10 flex items-center justify-center text-[#D97706] dark:text-[#F59E0B]">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-semibold text-[#1C1510] dark:text-white">
+              Profile Verification Pending
+            </h3>
+            <p className="text-sm text-[#5C544E] dark:text-slate-400 max-w-md mx-auto">
+              Your student profile must be verified by your placement coordinator before you can browse and apply to campus job postings.
+            </p>
+            <Link
+              to="/profile"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#C2410C] text-white dark:bg-white dark:text-[#09090B]"
+            >
+              View Profile Status
+            </Link>
           </div>
         ) : jobs.length === 0 ? (
           <div className="p-8 text-center text-sm text-[#5C544E] dark:text-slate-400">
@@ -254,6 +374,7 @@ export default function JobsPage() {
                 onClick={() => {
                   setSelectedJobId(job.id);
                   setApplyError(null);
+                  setResumePrompt(false);
                 }}
                 className="px-6 py-4 flex items-center justify-between gap-4 hover:bg-[#FAF6F0]/70 dark:hover:bg-white/5 transition cursor-pointer"
               >
@@ -287,7 +408,8 @@ export default function JobsPage() {
                       'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap',
                       job.rawAppStatus === 'shortlisted' &&
                         'bg-[#FDF6E2] text-[#D97706] border border-[#F8E2A5] dark:bg-[#22C55E]/10 dark:text-[#22C55E] dark:border-transparent',
-                      job.rawAppStatus && job.rawAppStatus !== 'shortlisted' &&
+                      job.rawAppStatus &&
+                        job.rawAppStatus !== 'shortlisted' &&
                         'bg-[#F4F3F1] text-[#5C544E] border border-[#E5E3DF] dark:bg-white/10 dark:text-slate-300 dark:border-transparent',
                       !job.rawAppStatus &&
                         'bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/10 dark:text-[#22C55E] dark:border-transparent'

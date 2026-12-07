@@ -129,7 +129,7 @@ export default function RegisterPage() {
                     name="branch" value={form.branch} onChange={handleChange}
                     className={cn('w-full rounded-xl border px-3.5 py-2.5 text-sm bg-[#FAF6F0] dark:bg-[#09090B] border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#C2410C]/15 focus:border-[#C2410C] dark:focus:border-[#22C55E] dark:focus:ring-[#22C55E]/20 transition-colors')}
                   >
-                    {['CSE','IT','ECE','EE','ME','CE','MBA'].map((b) => <option key={b}>{b}</option>)}
+                    {['CSE', 'IT', 'ECE', 'EEE', 'ME', 'CE', 'OTHER'].map((b) => <option key={b}>{b}</option>)}
                   </select>
                 </div>
                 <div>

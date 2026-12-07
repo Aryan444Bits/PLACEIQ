@@ -64,7 +64,23 @@ export default function GitHubReviewPage() {
     createMutation.mutate(repoUrl);
   };
 
-  const firstOwner = reviews[0]?.owner || reviews[0]?.repoOwner || null;
+  const firstOwner = reviews[0]?.repoMetadata?.owner || reviews[0]?.owner || reviews[0]?.repoOwner || null;
+
+  const selectedOverview =
+    selectedReview?.aiReview?.overview ||
+    selectedReview?.summary ||
+    selectedReview?.review ||
+    selectedReview?.feedback ||
+    '';
+  const selectedWeaknesses =
+    selectedReview?.aiReview?.weaknesses || selectedReview?.strengths || [];
+  const selectedImprovements =
+    selectedReview?.aiReview?.suggestedImprovements ||
+    selectedReview?.improvements ||
+    selectedReview?.suggestions ||
+    [];
+  const selectedIssues = selectedReview?.issues || [];
+  const selectedSuggestions = selectedReview?.suggestions || [];
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -127,11 +143,15 @@ export default function GitHubReviewPage() {
           <div className="flex items-start justify-between gap-4">
             <div>
               <h3 className="text-lg font-semibold text-[#1C1510] dark:text-white">
-                {selectedReview?.repoName || selectedReview?.name || selectedReview?.repoUrl || 'Review Details'}
+                {selectedReview?.repoMetadata?.fullName ||
+                  selectedReview?.repoName ||
+                  selectedReview?.name ||
+                  selectedReview?.repoUrl ||
+                  'Review Details'}
               </h3>
-              {selectedReview?.score !== undefined && (
+              {(selectedReview?.score !== undefined || selectedReview?.overallScore !== undefined) && (
                 <p className="text-xs text-[#C2410C] dark:text-[#22C55E] font-mono font-semibold mt-0.5">
-                  Score: {selectedReview.score}/100
+                  Score: {selectedReview.overallScore ?? selectedReview.score}/100
                 </p>
               )}
             </div>
@@ -151,29 +171,61 @@ export default function GitHubReviewPage() {
             </div>
           ) : selectedReview ? (
             <div className="space-y-3 text-xs text-[#1C1510] dark:text-slate-300">
-              <p className="leading-relaxed">
-                {selectedReview.summary || selectedReview.review || selectedReview.feedback}
-              </p>
-              {Array.isArray(selectedReview.strengths) && selectedReview.strengths.length > 0 && (
+              {selectedOverview && <p className="leading-relaxed">{selectedOverview}</p>}
+
+              {Array.isArray(selectedIssues) && selectedIssues.length > 0 && (
                 <div>
-                  <p className="font-semibold mb-1">Strengths</p>
+                  <p className="font-semibold mb-1">Issues</p>
                   <ul className="list-disc pl-5 space-y-1">
-                    {selectedReview.strengths.map((item, idx) => (
-                      <li key={idx}>{item}</li>
+                    {selectedIssues.map((item, idx) => (
+                      <li key={idx}>
+                        {typeof item === 'string' ? item : item.message || item.title || JSON.stringify(item)}
+                      </li>
                     ))}
                   </ul>
                 </div>
               )}
-              {Array.isArray(selectedReview.improvements) && selectedReview.improvements.length > 0 && (
+
+              {Array.isArray(selectedWeaknesses) && selectedWeaknesses.length > 0 && (
                 <div>
-                  <p className="font-semibold mb-1">Recommended Improvements</p>
+                  <p className="font-semibold mb-1">Weaknesses</p>
                   <ul className="list-disc pl-5 space-y-1">
-                    {selectedReview.improvements.map((item, idx) => (
-                      <li key={idx}>{item}</li>
+                    {selectedWeaknesses.map((item, idx) => (
+                      <li key={idx}>
+                        {typeof item === 'string' ? item : item.message || item.title || JSON.stringify(item)}
+                      </li>
                     ))}
                   </ul>
                 </div>
               )}
+
+              {Array.isArray(selectedImprovements) && selectedImprovements.length > 0 && (
+                <div>
+                  <p className="font-semibold mb-1">Suggested Improvements</p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    {selectedImprovements.map((item, idx) => (
+                      <li key={idx}>
+                        {typeof item === 'string' ? item : item.message || item.title || JSON.stringify(item)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {Array.isArray(selectedSuggestions) &&
+                selectedSuggestions.length > 0 &&
+                selectedSuggestions !== selectedImprovements && (
+                  <div>
+                    <p className="font-semibold mb-1">Suggestions</p>
+                    <ul className="list-disc pl-5 space-y-1">
+                      {selectedSuggestions.map((item, idx) => (
+                        <li key={idx}>
+                          {typeof item === 'string' ? item : item.message || item.title || JSON.stringify(item)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
             </div>
           ) : null}
         </div>
@@ -198,8 +250,14 @@ export default function GitHubReviewPage() {
           <div className="space-y-3">
             {reviews.map((r) => {
               const id = String(r._id || r.id);
-              const repoName = r.repoName || r.name || r.repoUrl || 'Repository';
-              const reviewText = r.summary || r.review || r.feedback || 'Review generated.';
+              const repoName =
+                r.repoMetadata?.fullName || r.repoName || r.name || r.repoUrl || 'Repository';
+              const primaryLanguage = r.repoMetadata?.primaryLanguage || r.primaryLanguage || r.language;
+              const stars = r.repoMetadata?.stars ?? r.stars;
+              const forks = r.repoMetadata?.forks ?? r.forks;
+              const score = r.overallScore ?? r.score;
+              const reviewText =
+                r.aiReview?.overview || r.summary || r.review || r.feedback || 'Review generated.';
               return (
                 <div
                   key={id}
@@ -212,28 +270,28 @@ export default function GitHubReviewPage() {
                       <span className="text-sm font-bold text-[#1C1510] dark:text-white truncate">
                         {repoName}
                       </span>
-                      {(r.language || r.primaryLanguage) && (
+                      {primaryLanguage && (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F4F3F1] text-[#5C544E] border border-[#E5E3DF] dark:bg-white/10 dark:text-slate-300 dark:border-transparent font-mono">
-                          {r.language || r.primaryLanguage}
+                          {primaryLanguage}
                         </span>
                       )}
                     </div>
                     <div className="flex items-center gap-3 text-xs text-[#5C544E] dark:text-slate-400 font-mono shrink-0">
-                      {r.stars !== undefined && (
+                      {stars !== undefined && (
                         <span className="flex items-center gap-1">
                           <Star className="w-3.5 h-3.5" />
-                          {r.stars}
+                          {stars}
                         </span>
                       )}
-                      {r.forks !== undefined && (
+                      {forks !== undefined && (
                         <span className="flex items-center gap-1">
                           <GitFork className="w-3.5 h-3.5" />
-                          {r.forks}
+                          {forks}
                         </span>
                       )}
-                      {r.score !== undefined && (
+                      {score !== undefined && (
                         <span className="font-semibold text-[#C2410C] dark:text-[#22C55E]">
-                          {r.score}/100
+                          {score}/100
                         </span>
                       )}
                     </div>

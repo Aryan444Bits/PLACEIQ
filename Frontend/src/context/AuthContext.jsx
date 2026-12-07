@@ -4,42 +4,44 @@ import { isDevToken } from '../lib/tokens';
 
 const AuthContext = createContext(null);
 
-// Dev bypass preset profiles
-export const DEV_USERS = {
-  student: {
-    _id: 'dev-student-001',
-    name: 'Alex Johnson',
-    email: 'alex.johnson@university.edu',
-    role: 'student',
-    avatarUrl: null,
-    isEmailVerified: true,
-  },
-  coordinator: {
-    _id: 'dev-coord-002',
-    name: 'Prof. Sarah Williams',
-    email: 'placement.coord@university.edu',
-    role: 'coordinator',
-    avatarUrl: null,
-    isEmailVerified: true,
-  },
-  recruiter: {
-    _id: 'dev-recruiter-003',
-    name: 'David Miller',
-    email: 'david.miller@stripe.com',
-    role: 'recruiter',
-    companyName: 'Stripe',
-    avatarUrl: null,
-    isEmailVerified: true,
-  },
-  admin: {
-    _id: 'dev-admin-004',
-    name: 'System Admin',
-    email: 'admin@placeiq.ai',
-    role: 'admin',
-    avatarUrl: null,
-    isEmailVerified: true,
-  },
-};
+// Dev bypass preset profiles (only available in development builds)
+export const DEV_USERS = import.meta.env.DEV
+  ? {
+      student: {
+        _id: 'dev-student-001',
+        name: 'Alex Johnson',
+        email: 'alex.johnson@university.edu',
+        role: 'student',
+        avatarUrl: null,
+        isEmailVerified: true,
+      },
+      coordinator: {
+        _id: 'dev-coord-002',
+        name: 'Prof. Sarah Williams',
+        email: 'placement.coord@university.edu',
+        role: 'coordinator',
+        avatarUrl: null,
+        isEmailVerified: true,
+      },
+      recruiter: {
+        _id: 'dev-recruiter-003',
+        name: 'David Miller',
+        email: 'david.miller@stripe.com',
+        role: 'recruiter',
+        companyName: 'Stripe',
+        avatarUrl: null,
+        isEmailVerified: true,
+      },
+      admin: {
+        _id: 'dev-admin-004',
+        name: 'System Admin',
+        email: 'admin@placeiq.ai',
+        role: 'admin',
+        avatarUrl: null,
+        isEmailVerified: true,
+      },
+    }
+  : {};
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
@@ -60,8 +62,8 @@ export function AuthProvider({ children }) {
       return;
     }
 
-    // If it's a dev token, do not call backend
-    if (isDevToken(token)) {
+    // If it's a dev token in DEV mode, do not call backend
+    if (import.meta.env.DEV && isDevToken(token)) {
       const stored = localStorage.getItem('cs_user');
       if (stored) {
         try {
@@ -99,6 +101,7 @@ export function AuthProvider({ children }) {
 
   // Quick dev bypass login without backend dependency
   const devLogin = useCallback((role = 'student') => {
+    if (!import.meta.env.DEV) return null;
     const devUser = DEV_USERS[role] || DEV_USERS.student;
     const devToken = `dev-token-${role}-${Date.now()}`;
     localStorage.setItem('cs_token', devToken);
@@ -127,7 +130,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, devLogin, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, ...(import.meta.env.DEV ? { devLogin } : {}), register, logout }}>
       {children}
     </AuthContext.Provider>
   );

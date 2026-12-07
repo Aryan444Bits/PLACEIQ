@@ -36,13 +36,19 @@ export default function LoginPage() {
       const loggedInUser = await login(form.email, form.password);
       navigate(getHomeRoute(loggedInUser?.role));
     } catch (err) {
-      setError(err.response?.data?.error?.message ?? 'Login failed. (Tip: Use the Dev Bypass buttons below to test without running the backend)');
+      setError(
+        err.response?.data?.error?.message ??
+          (import.meta.env.DEV
+            ? 'Login failed. (Tip: Use the Dev Bypass buttons below to test without running the backend)'
+            : 'Login failed. Please check your credentials and try again.')
+      );
     } finally {
       setLoading(false);
     }
   };
 
   const handleDevBypass = (role) => {
+    if (!import.meta.env.DEV || !devLogin) return;
     devLogin(role);
     navigate(getHomeRoute(role));
   };
@@ -63,58 +69,60 @@ export default function LoginPage() {
         </div>
 
         {/* Dev Bypass Section */}
-        <div className="mb-4 rounded-2xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-none dark:bg-[#111114] p-4 shadow-sm dark:shadow-none">
-          <div className="flex items-center gap-2 mb-2.5">
-            <Sparkles className="h-4 w-4 text-[#C2410C] dark:text-[#22C55E]" />
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#C2410C] dark:text-[#22C55E]">
-              Dev Mode · 1-Click Profile Bypass
-            </span>
+        {import.meta.env.DEV && (
+          <div className="mb-4 rounded-2xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-none dark:bg-[#111114] p-4 shadow-sm dark:shadow-none">
+            <div className="flex items-center gap-2 mb-2.5">
+              <Sparkles className="h-4 w-4 text-[#C2410C] dark:text-[#22C55E]" />
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#C2410C] dark:text-[#22C55E]">
+                Dev Mode · 1-Click Profile Bypass
+              </span>
+            </div>
+            <p className="text-xs text-[#5C544E] dark:text-zinc-400 mb-3 leading-relaxed">
+              Test frontend features and navigation instantly without starting the backend database:
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <button
+                type="button"
+                onClick={() => handleDevBypass('student')}
+                className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-[#F1C2A3] dark:border-[#22C55E]/30 bg-[#FAF6F0] dark:bg-[#16161A] hover:bg-[#FDF3EB] dark:hover:bg-[#22C55E]/10 transition-all text-center group cursor-pointer"
+              >
+                <GraduationCap className="h-5 w-5 text-[#C2410C] dark:text-[#22C55E] mb-1 group-hover:scale-110 transition-transform" />
+                <span className="text-xs font-semibold text-[#1C1510] dark:text-white">Student</span>
+                <span className="text-[10px] text-[#5C544E] dark:text-zinc-400">Alex J.</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDevBypass('coordinator')}
+                className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-amber-200 dark:border-[#F59E0B]/30 bg-[#FAF6F0] dark:bg-[#16161A] hover:bg-amber-50 dark:hover:bg-[#F59E0B]/10 transition-all text-center group cursor-pointer"
+              >
+                <UserCheck className="h-5 w-5 text-[#D97706] dark:text-[#F59E0B] mb-1 group-hover:scale-110 transition-transform" />
+                <span className="text-xs font-semibold text-[#1C1510] dark:text-white">Coordinator</span>
+                <span className="text-[10px] text-[#5C544E] dark:text-zinc-400">Sarah W.</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDevBypass('recruiter')}
+                className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-[#E5E1D8] dark:border-[#3B82F6]/30 bg-[#FAF6F0] dark:bg-[#16161A] hover:bg-stone-100 dark:hover:bg-[#3B82F6]/10 transition-all text-center group cursor-pointer"
+              >
+                <Building2 className="h-5 w-5 text-[#5C544E] dark:text-[#60A5FA] mb-1 group-hover:scale-110 transition-transform" />
+                <span className="text-xs font-semibold text-[#1C1510] dark:text-white">Recruiter</span>
+                <span className="text-[10px] text-[#5C544E] dark:text-zinc-400">David M.</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDevBypass('admin')}
+                className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-[#E5E1D8] dark:border-[#F43F5E]/30 bg-white dark:bg-[#16161A] hover:bg-[#FAF6F0] dark:hover:bg-[#F43F5E]/10 transition-all text-center group cursor-pointer"
+              >
+                <ShieldCheck className="h-5 w-5 text-[#B91C1C] dark:text-[#F43F5E] mb-1 group-hover:scale-110 transition-transform" />
+                <span className="text-xs font-semibold text-[#1C1510] dark:text-white">Admin</span>
+                <span className="text-[10px] text-[#5C544E] dark:text-zinc-400">SysAdmin</span>
+              </button>
+            </div>
           </div>
-          <p className="text-xs text-[#5C544E] dark:text-zinc-400 mb-3 leading-relaxed">
-            Test frontend features and navigation instantly without starting the backend database:
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <button
-              type="button"
-              onClick={() => handleDevBypass('student')}
-              className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-[#F1C2A3] dark:border-[#22C55E]/30 bg-[#FAF6F0] dark:bg-[#16161A] hover:bg-[#FDF3EB] dark:hover:bg-[#22C55E]/10 transition-all text-center group cursor-pointer"
-            >
-              <GraduationCap className="h-5 w-5 text-[#C2410C] dark:text-[#22C55E] mb-1 group-hover:scale-110 transition-transform" />
-              <span className="text-xs font-semibold text-[#1C1510] dark:text-white">Student</span>
-              <span className="text-[10px] text-[#5C544E] dark:text-zinc-400">Alex J.</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleDevBypass('coordinator')}
-              className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-amber-200 dark:border-[#F59E0B]/30 bg-[#FAF6F0] dark:bg-[#16161A] hover:bg-amber-50 dark:hover:bg-[#F59E0B]/10 transition-all text-center group cursor-pointer"
-            >
-              <UserCheck className="h-5 w-5 text-[#D97706] dark:text-[#F59E0B] mb-1 group-hover:scale-110 transition-transform" />
-              <span className="text-xs font-semibold text-[#1C1510] dark:text-white">Coordinator</span>
-              <span className="text-[10px] text-[#5C544E] dark:text-zinc-400">Sarah W.</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleDevBypass('recruiter')}
-              className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-[#E5E1D8] dark:border-[#3B82F6]/30 bg-[#FAF6F0] dark:bg-[#16161A] hover:bg-stone-100 dark:hover:bg-[#3B82F6]/10 transition-all text-center group cursor-pointer"
-            >
-              <Building2 className="h-5 w-5 text-[#5C544E] dark:text-[#60A5FA] mb-1 group-hover:scale-110 transition-transform" />
-              <span className="text-xs font-semibold text-[#1C1510] dark:text-white">Recruiter</span>
-              <span className="text-[10px] text-[#5C544E] dark:text-zinc-400">David M.</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleDevBypass('admin')}
-              className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-[#E5E1D8] dark:border-[#F43F5E]/30 bg-white dark:bg-[#16161A] hover:bg-[#FAF6F0] dark:hover:bg-[#F43F5E]/10 transition-all text-center group cursor-pointer"
-            >
-              <ShieldCheck className="h-5 w-5 text-[#B91C1C] dark:text-[#F43F5E] mb-1 group-hover:scale-110 transition-transform" />
-              <span className="text-xs font-semibold text-[#1C1510] dark:text-white">Admin</span>
-              <span className="text-[10px] text-[#5C544E] dark:text-zinc-400">SysAdmin</span>
-            </button>
-          </div>
-        </div>
+        )}
 
         <div className="rounded-2xl border border-[#E5E1D8] dark:border-white/10 bg-white dark:bg-[#111114] p-6 shadow-sm dark:shadow-none">
           <form onSubmit={handleSubmit} className="space-y-4">

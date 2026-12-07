@@ -70,12 +70,12 @@ export function extractPaginationMeta(resOrPayload) {
   const payload = resOrPayload?.data && 'success' in resOrPayload.data
     ? resOrPayload.data
     : resOrPayload;
-  const meta = payload?.meta ?? payload?.pagination ?? null;
+  const meta = payload?.data?.pagination ?? payload?.pagination ?? payload?.meta ?? null;
   if (!meta || typeof meta !== 'object') return null;
 
   const page = meta.page ?? meta.currentPage ?? 1;
   const limit = meta.limit ?? meta.perPage ?? meta.pageSize ?? null;
-  const total = meta.total ?? meta.totalItems ?? meta.count ?? null;
+  const total = meta.total ?? meta.totalCount ?? meta.totalItems ?? meta.count ?? null;
   const totalPages =
     meta.totalPages ??
     meta.pages ??
@@ -119,9 +119,10 @@ export async function apiRequest(requestPromise) {
 /**
  * Builds clean query params for paginated list endpoints.
  * @param {{ page?: number, limit?: number, search?: string, [key: string]: unknown }} [params]
+ * @param {{ searchKey?: string }} [options]
  * @returns {Record<string, unknown>}
  */
-export function buildPaginationParams(params = {}) {
+export function buildPaginationParams(params = {}, { searchKey = 'search' } = {}) {
   const { page, limit, search, ...rest } = params;
   const query = {};
 
@@ -132,7 +133,7 @@ export function buildPaginationParams(params = {}) {
     query.limit = Number(limit);
   }
   if (typeof search === 'string' && search.trim()) {
-    query.search = search.trim();
+    query[searchKey] = search.trim();
   }
 
   for (const [key, val] of Object.entries(rest)) {
@@ -158,7 +159,9 @@ api.interceptors.response.use(
   (res) => res,
   (err) => {
     const token = localStorage.getItem('cs_token');
-    if (err.response?.status === 401 && !isDevToken(token)) {
+    const isLoginRequest = err.config?.url?.includes('/auth/login');
+    const isLoginPage = window.location.pathname === '/login';
+    if (err.response?.status === 401 && !isDevToken(token) && !isLoginRequest && !isLoginPage) {
       localStorage.removeItem('cs_token');
       localStorage.removeItem('cs_user');
       window.location.href = '/login';

@@ -13,11 +13,13 @@ export default function UserManagementPage() {
     queryFn: () => adminApi.getAllUsers({ role, search }),
   });
 
-  const users = Array.isArray(usersRes?.data)
-    ? usersRes.data
-    : Array.isArray(usersRes)
-      ? usersRes
-      : [];
+  const users = Array.isArray(usersRes?.users)
+    ? usersRes.users
+    : Array.isArray(usersRes?.data)
+      ? usersRes.data
+      : Array.isArray(usersRes)
+        ? usersRes
+        : [];
 
   const roleMutation = useMutation({
     mutationFn: ({ id, newRole }) => adminApi.updateUserRole(id, newRole),
@@ -27,7 +29,7 @@ export default function UserManagementPage() {
   });
 
   const statusMutation = useMutation({
-    mutationFn: ({ id, status }) => adminApi.toggleUserStatus(id, status),
+    mutationFn: ({ id, isActive }) => adminApi.toggleUserStatus(id, isActive),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
@@ -109,35 +111,35 @@ export default function UserManagementPage() {
                     <td className="py-3.5 px-4">
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                          u.status === 'active'
+                          u.isActive
                             ? 'bg-[#FDF3EB] text-[#C2410C] border border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30'
                             : 'bg-rose-50 text-[#B91C1C] border border-rose-200 dark:bg-[#F43F5E]/15 dark:text-[#F43F5E] dark:border-[#F43F5E]/30'
                         }`}
                       >
-                        {u.status === 'active' ? (
+                        {u.isActive ? (
                           <CheckCircle2 className="w-3 h-3" />
                         ) : (
                           <Shield className="w-3 h-3" />
                         )}
-                        {u.status}
+                        {u.isActive ? 'active' : 'suspended'}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-xs text-[#5C544E] dark:text-zinc-400">
-                      {u.lastActive}
+                      {u.lastLogin ? new Date(u.lastLogin).toLocaleDateString() : 'Never'}
                     </td>
                     <td className="py-3.5 px-5 text-right">
                       <button
                         onClick={() =>
                           statusMutation.mutate({
                             id: u._id,
-                            status: u.status === 'active' ? 'suspended' : 'active',
+                            isActive: !u.isActive,
                           })
                         }
                         disabled={statusMutation.isPending}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-zinc-200 hover:bg-[#FAF6F0] dark:hover:bg-white/5 cursor-pointer"
                       >
                         <Ban className="w-3.5 h-3.5" />
-                        {u.status === 'active' ? 'Suspend' : 'Activate'}
+                        {u.isActive ? 'Suspend' : 'Activate'}
                       </button>
                     </td>
                   </tr>

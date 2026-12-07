@@ -28,11 +28,13 @@ export default function PlacementDrivesPage() {
     queryFn: () => coordinatorApi.getPlacementDrives({ status: statusFilter, search }),
   });
 
-  const drives = Array.isArray(drivesRes?.data)
-    ? drivesRes.data
-    : Array.isArray(drivesRes)
-      ? drivesRes
-      : [];
+  const drives = Array.isArray(drivesRes?.drives)
+    ? drivesRes.drives
+    : Array.isArray(drivesRes?.data)
+      ? drivesRes.data
+      : Array.isArray(drivesRes)
+        ? drivesRes
+        : [];
 
   const createMutation = useMutation({
     mutationFn: coordinatorApi.createPlacementDrive,
@@ -173,7 +175,7 @@ export default function PlacementDrivesPage() {
 
                 <div className="pt-3 border-t border-[#E5E1D8]/60 dark:border-white/10 flex items-center justify-between">
                   <span className="text-xs font-medium text-[#1C1510] dark:text-zinc-200">
-                    Min CGPA {drive.eligibility?.minCgpa ?? 0}
+                    Min CGPA {drive.eligibilityCriteria?.minCgpa ?? drive.eligibility?.minCgpa ?? 0}
                   </span>
                   <button
                     onClick={() => {

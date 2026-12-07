@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   CheckCircle2,
   CircleDot,
@@ -17,53 +17,92 @@ import { normalizeApiError } from '../lib/api';
 import { CHALLENGE_DIFFICULTY_TO_VALUE, toBackendEnum } from '../lib/enums';
 import FormError from '../components/common/FormError';
 
-function normalizeChallengeStatus(rawStatus) {
-  const s = String(rawStatus || 'pending').toLowerCase();
-  if (s === 'accepted' || s === 'solved' || s === 'passed') return 'Accepted';
-  if (s === 'attempted' || s === 'failed' || s === 'partial' || s === 'wrong_answer') return 'Attempted';
-  return 'Pending';
+const LANGUAGE_LABELS = {
+  javascript: 'JavaScript',
+  python: 'Python',
+  cpp: 'C++',
+  java: 'Java',
+  c: 'C',
+  go: 'Go',
+  rust: 'Rust',
+};
+
+function getStarterTemplate(starterCode, lang) {
+  if (Array.isArray(starterCode)) {
+    return starterCode.find((s) => s?.language === lang)?.template || '';
+  }
+  if (starterCode && typeof starterCode === 'object') {
+    return starterCode[lang] || '';
+  }
+  return typeof starterCode === 'string' ? starterCode : '';
 }
 
-function formatRunOutput(result) {
-  if (!result) return null;
-  const passed =
-    result.passed === true ||
-    String(result.status || '').toLowerCase() === 'accepted' ||
-    String(result.verdict || '').toLowerCase() === 'accepted';
-  const passedCount = result.passedCount ?? result.passedCases;
-  const totalCount = result.totalCount ?? result.totalCases;
-  const countText =
-    passedCount !== undefined && totalCount !== undefined
-      ? ` (${passedCount}/${totalCount})`
-      : '';
-  const runtimeText = result.runtime ? ` · Runtime: ${result.runtime}` : '';
-  const text =
-    result.message ||
-    result.summary ||
-    `${result.status || (passed ? 'Passed' : 'Failed')}${countText}${runtimeText}`;
-  const cases = Array.isArray(result.testCases)
-    ? result.testCases
-    : Array.isArray(result.results)
-      ? result.results
-      : [];
-  return { passed, text, cases };
+function makeIdempotencyKey(challengeId) {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `sub:${challengeId}:${Date.now()}:${rand}`.slice(0, 128);
 }
 
 export default function CodingChallengesPage() {
   const qc = useQueryClient();
   const [filter, setFilter] = useState('All');
+  const [activeProblemSlug, setActiveProblemSlug] = useState(null);
   const [activeProblemId, setActiveProblemId] = useState(null);
   const [code, setCode] = useState('');
   const [language, setLanguage] = useState('javascript');
-  const [testOutput, setTestOutput] = useState(null);
+  const [inputMode, setInputMode] = useState('sample');
+  const [selectedSampleId, setSelectedSampleId] = useState('');
+  const [customStdin, setCustomStdin] = useState('');
+  const [runResult, setRunResult] = useState(null);
+  const [submitResult, setSubmitResult] = useState(null);
+  const [pollingSubmission, setPollingSubmission] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const pollCancelledRef = useRef(false);
 
-  const difficultyParam = filter === 'All' ? undefined : toBackendEnum(CHALLENGE_DIFFICULTY_TO_VALUE, filter);
+  useEffect(() => {
+    return () => {
+      pollCancelledRef.current = true;
+    };
+  }, []);
+
+  const difficultyParam =
+    filter === 'All' ? undefined : toBackendEnum(CHALLENGE_DIFFICULTY_TO_VALUE, filter);
 
   const { data: challengesRes, isLoading, error: listError } = useQuery({
     queryKey: ['challenges', difficultyParam || 'all'],
-    queryFn: () => studentServiceApi.getChallenges(difficultyParam ? { difficulty: difficultyParam, limit: 50 } : { limit: 50 }),
+    queryFn: () =>
+      studentServiceApi.getChallenges(
+        difficultyParam ? { difficulty: difficultyParam, limit: 50 } : { limit: 50 }
+      ),
   });
+
+  const { data: mySubmissionsRes } = useQuery({
+    queryKey: ['my-challenge-submissions'],
+    queryFn: () => studentServiceApi.getMyChallengeSubmissions({ page: 1, limit: 100 }),
+    retry: false,
+  });
+
+  const statusByChallengeId = useMemo(() => {
+    const subs = Array.isArray(mySubmissionsRes?.submissions)
+      ? mySubmissionsRes.submissions
+      : Array.isArray(mySubmissionsRes?.data)
+        ? mySubmissionsRes.data
+        : Array.isArray(mySubmissionsRes)
+          ? mySubmissionsRes
+          : [];
+    const map = new Map();
+    for (const sub of subs) {
+      const cId = String(sub.challengeId?._id || sub.challengeId || '');
+      if (!cId) continue;
+      const verdict = String(sub.verdict || sub.status || '').toLowerCase();
+      const prev = map.get(cId);
+      if (verdict === 'accepted') {
+        map.set(cId, 'Accepted');
+      } else if (prev !== 'Accepted') {
+        map.set(cId, 'Attempted');
+      }
+    }
+    return map;
+  }, [mySubmissionsRes]);
 
   const rawChallenges = Array.isArray(challengesRes?.data)
     ? challengesRes.data
@@ -73,79 +112,196 @@ export default function CodingChallengesPage() {
         ? challengesRes
         : [];
 
-  const challenges = rawChallenges.map((c) => ({
-    ...c,
-    id: String(c._id || c.id),
-    name: c.title || c.name || 'Untitled Challenge',
-    category: c.category || (Array.isArray(c.tags) ? c.tags[0] : 'General'),
-    difficultyLabel: String(c.difficulty || 'medium').toUpperCase(),
-    displayStatus: normalizeChallengeStatus(c.submissionStatus || c.status),
-  }));
+  const challenges = useMemo(
+    () =>
+      rawChallenges.map((c) => {
+        const id = String(c._id || c.id);
+        return {
+          ...c,
+          id,
+          slug: c.slug || id,
+          name: c.title || c.name || 'Untitled Challenge',
+          category: c.topic || c.category || (Array.isArray(c.tags) ? c.tags[0] : 'General'),
+          difficultyLabel: String(c.difficulty || 'medium').toUpperCase(),
+          displayStatus: statusByChallengeId.get(id) || 'Pending',
+        };
+      }),
+    [rawChallenges, statusByChallengeId]
+  );
 
   const { data: detailData, isLoading: detailLoading } = useQuery({
-    queryKey: ['challenge-detail', activeProblemId],
-    queryFn: () => studentServiceApi.getChallengeById(activeProblemId),
-    enabled: Boolean(activeProblemId),
-    onSuccess: (res) => {
-      const p = res?.challenge ?? res;
-      if (!code && p) {
-        setCode(p.starterCode?.[language] || p.starterCode || p.starter || '');
-      }
-    },
+    queryKey: ['challenge-detail', activeProblemSlug],
+    queryFn: () => studentServiceApi.getChallengeById(activeProblemSlug),
+    enabled: Boolean(activeProblemSlug),
   });
 
-  const listProblem = challenges.find((c) => c.id === activeProblemId) || null;
+  const listProblem = challenges.find((c) => c.slug === activeProblemSlug) || null;
   const detailProblem = detailData?.challenge ?? detailData ?? null;
-  const activeProblem = activeProblemId
+
+  const supportedLanguages = useMemo(() => {
+    const langs = detailProblem?.supportedLanguages || listProblem?.supportedLanguages;
+    return Array.isArray(langs) && langs.length > 0
+      ? langs
+      : ['javascript', 'python', 'cpp', 'java'];
+  }, [detailProblem, listProblem]);
+
+  const sampleTestCases = useMemo(() => {
+    const tcs = detailProblem?.testCases;
+    if (Array.isArray(tcs)) {
+      return tcs.filter((tc) => tc.visibility === 'sample');
+    }
+    if (Array.isArray(detailProblem?.sampleTestCases)) {
+      return detailProblem.sampleTestCases;
+    }
+    return [];
+  }, [detailProblem]);
+
+  useEffect(() => {
+    if (!detailProblem) return;
+    if (detailProblem._id) {
+      setActiveProblemId(String(detailProblem._id));
+    }
+    const langs = Array.isArray(detailProblem.supportedLanguages) && detailProblem.supportedLanguages.length > 0
+      ? detailProblem.supportedLanguages
+      : ['javascript', 'python', 'cpp', 'java'];
+    const nextLang = langs.includes(language) ? language : langs[0];
+    if (nextLang !== language) {
+      setLanguage(nextLang);
+    }
+    setCode(getStarterTemplate(detailProblem.starterCode, nextLang));
+
+    const samples = Array.isArray(detailProblem.testCases)
+      ? detailProblem.testCases.filter((tc) => tc.visibility === 'sample')
+      : Array.isArray(detailProblem.sampleTestCases)
+        ? detailProblem.sampleTestCases
+        : [];
+    if (samples.length > 0) {
+      setSelectedSampleId(String(samples[0]._id || samples[0].id || ''));
+      setInputMode('sample');
+    } else {
+      setSelectedSampleId('');
+      setInputMode('custom');
+    }
+  }, [detailProblem]);
+
+  const handleLanguageChange = (nextLang) => {
+    setLanguage(nextLang);
+    const starter = getStarterTemplate(
+      detailProblem?.starterCode ?? listProblem?.starterCode,
+      nextLang
+    );
+    setCode(starter);
+  };
+
+  const activeProblem = activeProblemSlug
     ? {
         ...listProblem,
         ...detailProblem,
-        id: activeProblemId,
+        id: activeProblemId || listProblem?.id,
+        slug: activeProblemSlug,
         name: detailProblem?.title || detailProblem?.name || listProblem?.name || '',
         category:
+          detailProblem?.topic ||
           detailProblem?.category ||
           (Array.isArray(detailProblem?.tags) ? detailProblem.tags[0] : listProblem?.category) ||
           'General',
         difficultyLabel: String(
           detailProblem?.difficulty || listProblem?.difficultyLabel || 'MEDIUM'
         ).toUpperCase(),
-        displayStatus: normalizeChallengeStatus(
-          detailProblem?.submissionStatus || detailProblem?.status || listProblem?.displayStatus
-        ),
-        prompt: detailProblem?.description || detailProblem?.prompt || listProblem?.prompt || '',
-        example:
-          detailProblem?.example ||
-          (Array.isArray(detailProblem?.sampleTestCases) && detailProblem.sampleTestCases[0]
-            ? `Input: ${detailProblem.sampleTestCases[0].input} → Output: ${detailProblem.sampleTestCases[0].expectedOutput}`
-            : ''),
+        displayStatus:
+          statusByChallengeId.get(String(activeProblemId || listProblem?.id || '')) ||
+          listProblem?.displayStatus ||
+          'Pending',
+        prompt:
+          detailProblem?.problemStatement ||
+          detailProblem?.description ||
+          detailProblem?.prompt ||
+          listProblem?.prompt ||
+          '',
       }
     : null;
 
   const openProblem = (problem) => {
+    pollCancelledRef.current = true;
+    setPollingSubmission(false);
+    setActiveProblemSlug(problem.slug);
     setActiveProblemId(problem.id);
-    setCode(problem.starterCode?.[language] || problem.starterCode || problem.starter || '');
-    setTestOutput(null);
+    setCode(getStarterTemplate(problem.starterCode, language));
+    setRunResult(null);
+    setSubmitResult(null);
     setActionError(null);
   };
 
   const runMutation = useMutation({
-    mutationFn: () =>
-      studentServiceApi.runChallenge(activeProblemId, { code, language }),
+    mutationFn: () => {
+      const targetId = activeProblemId || listProblem?.id;
+      const payload =
+        inputMode === 'sample' && selectedSampleId
+          ? {
+              sourceCode: code,
+              language,
+              inputMode: 'sample',
+              sampleTestCaseId: selectedSampleId,
+            }
+          : {
+              sourceCode: code,
+              language,
+              inputMode: 'custom',
+              stdin: customStdin,
+            };
+      return studentServiceApi.runChallenge(targetId, payload);
+    },
     onSuccess: (res) => {
       setActionError(null);
-      setTestOutput(formatRunOutput(res?.result ?? res));
+      setSubmitResult(null);
+      setRunResult(res?.result ?? res);
     },
     onError: (err) => setActionError(err.normalized || normalizeApiError(err)),
   });
 
+  const pollSubmissionStatus = async (submissionId) => {
+    pollCancelledRef.current = false;
+    setPollingSubmission(true);
+    try {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        if (pollCancelledRef.current) return;
+        await new Promise((r) => setTimeout(r, 1500));
+        if (pollCancelledRef.current) return;
+        const res = await studentServiceApi.getChallengeSubmission(submissionId);
+        const sub = res?.submission ?? res;
+        setSubmitResult(sub);
+        if (sub && !['pending', 'evaluating'].includes(sub.status)) {
+          qc.invalidateQueries({ queryKey: ['my-challenge-submissions'] });
+          break;
+        }
+      }
+    } catch (err) {
+      setActionError(err.normalized || normalizeApiError(err));
+    } finally {
+      setPollingSubmission(false);
+    }
+  };
+
   const submitMutation = useMutation({
-    mutationFn: () =>
-      studentServiceApi.submitChallenge(activeProblemId, { code, language }),
+    mutationFn: () => {
+      const targetId = activeProblemId || listProblem?.id;
+      const key = makeIdempotencyKey(targetId);
+      return studentServiceApi.submitChallenge(
+        targetId,
+        { sourceCode: code, language },
+        key
+      );
+    },
     onSuccess: (res) => {
       setActionError(null);
-      setTestOutput(formatRunOutput(res?.submission ?? res?.result ?? res));
-      qc.invalidateQueries({ queryKey: ['challenges'] });
-      qc.invalidateQueries({ queryKey: ['challenge-detail', activeProblemId] });
+      setRunResult(null);
+      const sub = res?.submission ?? res;
+      setSubmitResult(sub);
+      if (sub?._id && ['pending', 'evaluating'].includes(sub.status)) {
+        pollSubmissionStatus(sub._id);
+      } else {
+        qc.invalidateQueries({ queryKey: ['my-challenge-submissions'] });
+      }
     },
     onError: (err) => setActionError(err.normalized || normalizeApiError(err)),
   });
@@ -205,23 +361,30 @@ export default function CodingChallengesPage() {
                   {activeProblem.name}
                 </h3>
                 <p className="text-xs text-[#5C544E] dark:text-zinc-400">
-                  {activeProblem.category} · {activeProblem.difficultyLabel} · Status: {activeProblem.displayStatus}
+                  {activeProblem.category} · {activeProblem.difficultyLabel} · Status:{' '}
+                  {activeProblem.displayStatus}
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <select
                 value={language}
-                onChange={(e) => setLanguage(e.target.value)}
+                onChange={(e) => handleLanguageChange(e.target.value)}
                 className="px-2.5 py-1 rounded-lg text-xs bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white"
               >
-                <option value="javascript">JavaScript</option>
-                <option value="python">Python</option>
-                <option value="cpp">C++</option>
-                <option value="java">Java</option>
+                {supportedLanguages.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {LANGUAGE_LABELS[lang] || lang}
+                  </option>
+                ))}
               </select>
               <button
-                onClick={() => setActiveProblemId(null)}
+                onClick={() => {
+                  pollCancelledRef.current = true;
+                  setPollingSubmission(false);
+                  setActiveProblemSlug(null);
+                  setActiveProblemId(null);
+                }}
                 className="p-1.5 rounded-lg text-[#5C544E] hover:bg-[#FAF6F0] dark:text-zinc-400 dark:hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -234,42 +397,205 @@ export default function CodingChallengesPage() {
               <Loader2 className="w-4 h-4 animate-spin text-[#C2410C]" /> Loading problem details...
             </div>
           ) : (
-            <>
-              <p className="text-sm text-[#1C1510] dark:text-zinc-200">{activeProblem.prompt}</p>
-              {activeProblem.example && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-xs font-mono text-[#5C544E] dark:text-zinc-300">
-                  {activeProblem.example}
+            <div className="space-y-3">
+              {activeProblem.prompt && (
+                <p className="text-sm text-[#1C1510] dark:text-zinc-200 whitespace-pre-line">
+                  {activeProblem.prompt}
+                </p>
+              )}
+
+              {(activeProblem.inputFormat || activeProblem.outputFormat) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  {activeProblem.inputFormat && (
+                    <div className="p-3 rounded-xl bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10">
+                      <p className="font-semibold text-[#1C1510] dark:text-white mb-1">
+                        Input Format
+                      </p>
+                      <p className="text-[#5C544E] dark:text-zinc-300 whitespace-pre-line">
+                        {activeProblem.inputFormat}
+                      </p>
+                    </div>
+                  )}
+                  {activeProblem.outputFormat && (
+                    <div className="p-3 rounded-xl bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10">
+                      <p className="font-semibold text-[#1C1510] dark:text-white mb-1">
+                        Output Format
+                      </p>
+                      <p className="text-[#5C544E] dark:text-zinc-300 whitespace-pre-line">
+                        {activeProblem.outputFormat}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
-            </>
+
+              {activeProblem.constraints && (
+                <div className="p-3 rounded-xl bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-xs">
+                  <p className="font-semibold text-[#1C1510] dark:text-white mb-1">Constraints</p>
+                  <p className="font-mono text-[#5C544E] dark:text-zinc-300 whitespace-pre-line">
+                    {Array.isArray(activeProblem.constraints)
+                      ? activeProblem.constraints.join('\n')
+                      : activeProblem.constraints}
+                  </p>
+                </div>
+              )}
+
+              {sampleTestCases.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-[#1C1510] dark:text-white">
+                    Sample Test Cases
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {sampleTestCases.map((tc, idx) => (
+                      <div
+                        key={tc._id || idx}
+                        className="px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-xs font-mono text-[#5C544E] dark:text-zinc-300 space-y-1"
+                      >
+                        <div>
+                          <span className="font-semibold text-[#1C1510] dark:text-white">
+                            Input:
+                          </span>{' '}
+                          {tc.input}
+                        </div>
+                        <div>
+                          <span className="font-semibold text-[#1C1510] dark:text-white">
+                            Expected:
+                          </span>{' '}
+                          {tc.expectedOutput}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           <textarea
-            rows={8}
+            rows={10}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="Write your solution here..."
             className="w-full p-4 rounded-xl font-mono text-xs bg-[#1C1510] text-stone-100 dark:bg-[#09090B] border border-[#E5E1D8] dark:border-white/10 focus:outline-none focus:border-[#C2410C]"
           />
 
+          {/* Input Mode Selector for Run */}
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-medium text-[#5C544E] dark:text-zinc-400">Run Input:</span>
+            {sampleTestCases.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setInputMode('sample')}
+                className={cn(
+                  'px-2.5 py-1 rounded-lg border font-medium cursor-pointer',
+                  inputMode === 'sample'
+                    ? 'bg-[#FDF3EB] text-[#C2410C] border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30'
+                    : 'border-[#E5E1D8] dark:border-white/10 text-[#5C544E] dark:text-zinc-400'
+                )}
+              >
+                Sample Case
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setInputMode('custom')}
+              className={cn(
+                'px-2.5 py-1 rounded-lg border font-medium cursor-pointer',
+                inputMode === 'custom'
+                  ? 'bg-[#FDF3EB] text-[#C2410C] border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30'
+                  : 'border-[#E5E1D8] dark:border-white/10 text-[#5C544E] dark:text-zinc-400'
+              )}
+            >
+              Custom Stdin
+            </button>
+            {inputMode === 'sample' && sampleTestCases.length > 0 && (
+              <select
+                value={selectedSampleId}
+                onChange={(e) => setSelectedSampleId(e.target.value)}
+                className="px-2.5 py-1 rounded-lg bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white"
+              >
+                {sampleTestCases.map((tc, idx) => (
+                  <option key={tc._id || idx} value={tc._id || ''}>
+                    Sample #{idx + 1}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {inputMode === 'custom' && (
+            <textarea
+              rows={2}
+              value={customStdin}
+              onChange={(e) => setCustomStdin(e.target.value)}
+              placeholder="Enter custom stdin..."
+              className="w-full p-3 rounded-xl font-mono text-xs bg-[#FAF6F0] dark:bg-[#16161A] border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-white focus:outline-none focus:border-[#C2410C]"
+            />
+          )}
+
           {actionError && <FormError error={actionError} />}
 
-          {testOutput && (
+          {/* Run Output */}
+          {runResult && (
+            <div className="px-4 py-3 rounded-xl text-xs font-mono border border-[#E5E1D8] dark:border-white/10 bg-[#FAF6F0] dark:bg-[#16161A] space-y-2 text-[#1C1510] dark:text-zinc-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                <span>Status: {runResult.status || 'Completed'}</span>
+                <span className="text-[#5C544E] dark:text-zinc-400">
+                  {runResult.runtimeMs !== undefined ? `${runResult.runtimeMs} ms` : ''}
+                  {runResult.memoryKb !== undefined ? ` · ${runResult.memoryKb} KB` : ''}
+                </span>
+              </div>
+              {runResult.stdout && (
+                <div>
+                  <span className="font-semibold">Stdout:</span>
+                  <pre className="mt-1 whitespace-pre-wrap">{runResult.stdout}</pre>
+                </div>
+              )}
+              {runResult.stderr && (
+                <div className="text-[#B91C1C] dark:text-rose-400">
+                  <span className="font-semibold">Stderr:</span>
+                  <pre className="mt-1 whitespace-pre-wrap">{runResult.stderr}</pre>
+                </div>
+              )}
+              {runResult.compileOutput && (
+                <div className="text-[#D97706] dark:text-[#F59E0B]">
+                  <span className="font-semibold">Compile Output:</span>
+                  <pre className="mt-1 whitespace-pre-wrap">{runResult.compileOutput}</pre>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Submit Output */}
+          {submitResult && (
             <div
               className={cn(
-                'px-4 py-2.5 rounded-xl text-xs font-medium border space-y-2',
-                testOutput.passed
+                'px-4 py-3 rounded-xl text-xs font-medium border space-y-2',
+                String(submitResult.verdict || submitResult.status).toLowerCase() === 'accepted'
                   ? 'bg-[#FDF3EB] text-[#C2410C] border-[#FAD3B4] dark:bg-[#22C55E]/15 dark:text-[#22C55E] dark:border-[#22C55E]/30'
                   : 'bg-amber-50 text-[#D97706] border-amber-200 dark:bg-[#F59E0B]/15 dark:text-[#F59E0B] dark:border-[#F59E0B]/30'
               )}
             >
-              <p>{testOutput.text}</p>
-              {testOutput.cases.length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold capitalize flex items-center gap-2">
+                  {pollingSubmission && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Verdict: {submitResult.verdict || submitResult.status}
+                </span>
+                {submitResult.passedTests !== undefined && submitResult.totalTests !== undefined && (
+                  <span className="font-mono">
+                    {submitResult.passedTests}/{submitResult.totalTests} tests passed
+                  </span>
+                )}
+              </div>
+              {Array.isArray(submitResult.testResults) && submitResult.testResults.length > 0 && (
                 <div className="space-y-1 pt-1 border-t border-current/15 font-mono">
-                  {testOutput.cases.map((tc, idx) => (
+                  {submitResult.testResults.map((tr, idx) => (
                     <div key={idx} className="flex items-center justify-between gap-2">
                       <span>Case {idx + 1}</span>
-                      <span>{tc.passed ? 'Passed' : tc.error || 'Failed'}</span>
+                      <span>
+                        {tr.passed ? 'Passed' : tr.status || tr.error || 'Failed'}
+                        {tr.runtimeMs !== undefined ? ` (${tr.runtimeMs}ms)` : ''}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -280,18 +606,36 @@ export default function CodingChallengesPage() {
           <div className="flex items-center justify-end gap-3">
             <button
               onClick={() => runMutation.mutate()}
-              disabled={runMutation.isPending || submitMutation.isPending || !code.trim()}
+              disabled={
+                runMutation.isPending ||
+                submitMutation.isPending ||
+                pollingSubmission ||
+                !code.trim()
+              }
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border border-[#E5E1D8] dark:border-white/10 text-[#1C1510] dark:text-zinc-200 hover:bg-[#FAF6F0] dark:hover:bg-white/5 cursor-pointer disabled:opacity-50"
             >
-              {runMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-              Run Tests
+              {runMutation.isPending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Play className="w-3.5 h-3.5" />
+              )}
+              Run Code
             </button>
             <button
               onClick={() => submitMutation.mutate()}
-              disabled={runMutation.isPending || submitMutation.isPending || !code.trim()}
+              disabled={
+                runMutation.isPending ||
+                submitMutation.isPending ||
+                pollingSubmission ||
+                !code.trim()
+              }
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#C2410C] hover:bg-[#A83204] text-white dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer disabled:opacity-50"
             >
-              {submitMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              {submitMutation.isPending || pollingSubmission ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
               Submit Code
             </button>
           </div>
